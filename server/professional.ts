@@ -1,6 +1,7 @@
 import { randomUUID } from "node:crypto";
 import { day, balances, type State, type Event } from "./domain.ts";
 import { initOperations } from "./operations.ts";
+import { initLoyalty, reverseLoyalty } from "./loyalty.ts";
 
 export type Settings = {
   name: string;
@@ -27,6 +28,7 @@ export function upgrade(s: State) {
   initOperations(s);
   s.settings ??= { ...defaultSettings };
   s.quotes ??= [];
+  initLoyalty(s);
   s.products.forEach((p, i) => {
     p.unit ??= "pcs";
     p.gstRate ??= 0;
@@ -134,6 +136,10 @@ export function professionalAction(s: State, type: string, b: any): Event {
     e.business = original.business;
     e.customer = original.customer;
     e.taxMode = original.taxMode;
+    e.loyaltyPointsEarned = original.loyaltyPointsEarned;
+    e.loyaltyPointsRedeemed = original.loyaltyPointsRedeemed;
+    e.loyaltyDiscount = original.loyaltyDiscount;
+    reverseLoyalty(s, original);
   } else throw Error("Unknown professional action");
   s.events.push(e);
   return e;

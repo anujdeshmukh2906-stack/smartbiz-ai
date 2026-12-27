@@ -24,6 +24,7 @@ import {
   professionalAction,
   finalizeInvoice,
 } from "./professional.ts";
+import { expireLoyalty, loyaltyReport, type LoyaltySettings } from "./loyalty.ts";
 const money = z.number().int().min(0).max(100000000),
   qty = z.number().int().min(1).max(100000),
   id = z.string().min(1).max(100),
@@ -42,6 +43,7 @@ const schemas: Record<string, z.ZodType> = {
     interstate: z.boolean().default(false),
     dueDate: date.optional(),
     quoteId: id.optional(),
+    loyaltyRedeemPoints: z.number().int().min(0).max(1000000).default(0),
     lines: z
       .array(z.object({ productId: id, qty }))
       .min(1)
@@ -161,10 +163,30 @@ export function createApp(
     const s = await store.read();
     res.json({
       ...s,
+      loyaltyReport: loyaltyReport(s),
       metrics: metrics(s),
       mode: store.mode,
       replays: Object.fromEntries(s.decisions.map((d) => [d.id, replay(s, d)])),
     });
+  });
+  app.get("/api/loyalty", async (_req, res) =>
+    res.json(loyaltyReport(await store.read())),
+  );
+  app.post("/api/loyalty/expire", async (_req, res) =>
+    res.json(
+      await store.transaction((s) => ({ expired: expireLoyalty(s), report: loyaltyReport(s) }), "Loyalty point expiry processed"),
+    ),
+  );
+  app.post("/api/loyalty/settings", async (req, res) => {
+    const value: LoyaltySettings = z.object({
+      enabled: z.boolean(),
+      earnSpend: money.min(1),
+      earnPoints: z.number().int().min(1).max(1000),
+      redeemPoints: z.number().int().min(1).max(100000),
+      redeemValue: money.min(1),
+      expiryDays: z.number().int().min(1).max(3650),
+    }).parse(req.body);
+    res.json(await store.transaction((s) => (s.loyalty = value), "Loyalty rules updated"));
   });
   app.post("/api/actions/:type", async (req, res) => {
     const schema = schemas[String(req.params.type)];
@@ -180,15 +202,12 @@ export function createApp(
   });
   app.post("/api/checkout-preview", async (req, res) => {
     const s = await store.read();
-    s.parties.push({
-      id: "preview",
-      kind: "customer",
-      name: "Preview",
-      due: 0,
-    });
+    const previewPartyId = req.body.partyId ?? "preview";
+    if (!req.body.partyId)
+      s.parties.push({ id: "preview", kind: "customer", name: "Preview", due: 0, phone: "preview" });
     const body = schemas.sale.parse({
       ...req.body,
-      partyId: "preview",
+      partyId: previewPartyId,
       paid: 0,
       account: "cash",
       key: randomUUID(),
@@ -299,7 +318,7 @@ export function createApp(
       .parse(req.body);
     res.json(
       await store.transaction((s) => {
-        const value = { ...p, id: randomUUID(), due: 0 };
+        const value = { ...p, id: randomUUID(), due: 0, loyaltyPoints: p.kind === "customer" ? 0 : undefined };
         s.parties.push(value);
         return value;
       }),

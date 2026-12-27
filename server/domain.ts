@@ -1,6 +1,7 @@
 import { forecast } from "./forecast.ts";
 import { randomUUID } from "node:crypto";
 import { finalizeInvoice, type Settings } from "./professional.ts";
+import { earnLoyalty, loyaltyDiscount, redeemLoyalty } from "./loyalty.ts";
 import type {
   PurchaseOrder,
   Obligation,
@@ -56,6 +57,7 @@ export type Party = {
   address?: string;
   gstin?: string;
   creditLimit?: number;
+  loyaltyPoints?: number;
   due: number;
 };
 export type Offer = {
@@ -92,6 +94,9 @@ export type Event = {
   taxMode?: string;
   destination?: "cash" | "bank";
   originalId?: string;
+  loyaltyPointsEarned?: number;
+  loyaltyPointsRedeemed?: number;
+  loyaltyDiscount?: number;
 };
 export type Decision = {
   id: string;
@@ -120,6 +125,8 @@ export type State = {
   closings?: Closing[];
   audit?: Audit[];
   tasks?: { id: string; title: string; dueDate: string; done: boolean }[];
+  loyalty?: import("./loyalty.ts").LoyaltySettings;
+  loyaltyEntries?: import("./loyalty.ts").LoyaltyEntry[];
 };
 export function seed(): State {
   const products = [
@@ -141,8 +148,8 @@ export function seed(): State {
     products,
     batches: [],
     parties: [
-      { id: "c1", name: "Ananya Sharma", kind: "customer", due: 0 },
-      { id: "c2", name: "Rahul Stores", kind: "customer", due: 0 },
+      { id: "c1", name: "Ananya Sharma", kind: "customer", phone: "9876543210", due: 0 },
+      { id: "c2", name: "Rahul Stores", kind: "customer", phone: "9988776655", due: 0 },
       { id: "s1", name: "Freshway Distributors", kind: "supplier", due: 0 },
       { id: "s2", name: "Metro Wholesale", kind: "supplier", due: 0 },
     ],
@@ -514,10 +521,16 @@ export function mutate(s: State, type: string, b: any): any {
       }
       e.total += p.price * qty;
     }
-    const discount = b.discount ?? 0;
+    const standardDiscount = b.discount ?? 0;
+    ensure(standardDiscount <= e.total, "Discount exceeds bill");
+    const loyaltyPoints = b.loyaltyRedeemPoints ?? 0;
+    const rewardDiscount = loyaltyDiscount(s, b.partyId, loyaltyPoints);
+    const discount = standardDiscount + rewardDiscount;
     ensure(discount <= e.total, "Discount exceeds bill");
     e.total -= discount;
-    finalizeInvoice(s, e, b);
+    finalizeInvoice(s, e, { ...b, discount });
+    e.loyaltyPointsRedeemed = loyaltyPoints;
+    e.loyaltyDiscount = rewardDiscount;
     if (quote) {
       ensure(
         e.total === quote.total && b.partyId === quote.partyId,
@@ -537,6 +550,8 @@ export function mutate(s: State, type: string, b: any): any {
         throw Error("Customer credit limit exceeded");
       p.due += e.total - e.paid;
     }
+    if (loyaltyPoints) redeemLoyalty(s, b.partyId, loyaltyPoints, e.id);
+    e.loyaltyPointsEarned = earnLoyalty(s, b.partyId, e.subtotal ?? e.total, e.id);
   } else if (type === "purchase") {
     const supplier = s.parties.find(
       (p) => p.id === b.partyId && p.kind === "supplier",

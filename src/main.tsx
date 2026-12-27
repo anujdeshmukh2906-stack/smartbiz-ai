@@ -21,6 +21,7 @@ import {
   Truck,
   AlertTriangle,
   Printer,
+  Gift,
 } from "lucide-react";
 import type { State, Decision } from "../server/domain";
 import "./style.css";
@@ -52,6 +53,7 @@ type Data = State & {
   metrics: any;
   mode: string;
   replays: Record<string, any>;
+  loyaltyReport: any;
 };
 const pages = [
   ["Operations desk", ClipboardCheck],
@@ -61,6 +63,7 @@ const pages = [
   ["Expiry manager", Leaf],
   ["Sales & purchases", Receipt],
   ["Customers & suppliers", Users],
+  ["Customer loyalty", Gift],
   ["Cashbook", Wallet],
   ["Expenses", Receipt],
   ["Profit & loss", BarChart3],
@@ -474,6 +477,9 @@ function App() {
               initialQuote={quoteForSale}
               onCompleted={() => setQuoteForSale(null)}
             />
+          )}
+          {page === "Customer loyalty" && (
+            <LoyaltyDashboard data={data} run={run} busy={busy} />
           )}
           {page === "Quotations" && (
             <Quotations
@@ -1370,6 +1376,7 @@ function POS({
     [account, setAccount] = useState("cash"),
     [paid, setPaid] = useState(""),
     [discount, setDiscount] = useState("0"),
+    [loyaltyPoints, setLoyaltyPoints] = useState("0"),
     [receipt, setReceipt] = useState<any>(null),
     [key, setKey] = useState(() => crypto.randomUUID()),
     [category, setCategory] = useState("All items"),
@@ -1390,6 +1397,8 @@ function POS({
         })),
         discount: cents(discount),
         interstate,
+        partyId: customer || undefined,
+        loyaltyRedeemPoints: Number(loyaltyPoints || 0),
       })
         .then((v) => {
           if (active) setPreview(v);
@@ -1402,7 +1411,7 @@ function POS({
       active = false;
       clearTimeout(timeout);
     };
-  }, [JSON.stringify(cart), discount, interstate, data.version]);
+  }, [JSON.stringify(cart), discount, interstate, customer, loyaltyPoints, data.version]);
   const total =
     preview?.total ??
     Object.entries(cart).reduce(
@@ -1525,11 +1534,26 @@ function POS({
               .filter((p) => p.kind === "customer")
               .map((p) => (
                 <option key={p.id} value={p.id}>
-                  {p.name}
+                  {p.name}{p.phone ? ` · ${p.loyaltyPoints ?? 0} points` : ""}
                 </option>
               ))}
           </select>
         </label>
+        {customer && (
+          <label>
+            Redeem reward points
+            <input
+              type="number"
+              min="0"
+              step="100"
+              value={loyaltyPoints}
+              onChange={(e) => setLoyaltyPoints(e.target.value)}
+            />
+            <small>
+              {(data.parties.find((p) => p.id === customer)?.loyaltyPoints ?? 0)} available · {data.loyaltyReport.rules.redeemPoints} points = {money(data.loyaltyReport.rules.redeemValue)}
+            </small>
+          </label>
+        )}
         <label>
           Invoice discount (₹)
           <input
@@ -1612,6 +1636,7 @@ function POS({
                 interstate,
                 dueDate,
                 quoteId: initialQuote?.id,
+                loyaltyRedeemPoints: Number(loyaltyPoints || 0),
                 paid: paid === "" ? total : cents(paid),
                 account,
                 partyId: customer || undefined,
@@ -1621,6 +1646,7 @@ function POS({
               setCart({});
               setPaid("");
               setDiscount("0");
+              setLoyaltyPoints("0");
               setKey(crypto.randomUUID());
             } catch {}
           }}
@@ -1632,6 +1658,37 @@ function POS({
         )}
       </section>
     </div>
+  );
+}
+function LoyaltyDashboard({ data, run, busy }: { data: Data; run: any; busy: boolean }) {
+  const report = data.loyaltyReport;
+  const r = report.rules;
+  const active = report.customers.filter((c: any) => c.points > 0).length;
+  return (
+    <>
+      <div className="metrics">
+        <div className="metric"><div>Active rewards <span className="metric-icon c0"><Gift size={18} /></span></div><strong>{active}</strong><small>Customers with usable points</small></div>
+        <div className="metric"><div>Points issued <span className="metric-icon c1"><Gift size={18} /></span></div><strong>{report.entries.filter((e: any) => e.type === "earned").reduce((a: number, e: any) => a + e.points, 0)}</strong><small>Recorded reward history</small></div>
+        <div className="metric"><div>Expiring soon <span className="metric-icon c2"><AlertTriangle size={18} /></span></div><strong>{report.expiring.reduce((a: number, e: any) => a + (e.remaining ?? 0), 0)}</strong><small>Within the next 30 days</small></div>
+        <div className="metric"><div>Reward value <span className="metric-icon c3"><Wallet size={18} /></span></div><strong>{money(r.redeemValue)}</strong><small>For every {r.redeemPoints} points</small></div>
+      </div>
+      <section className="panel">
+        <div className="panel-title"><div><h2>How your program works</h2><p>{r.earnPoints} point for every {money(r.earnSpend)} of eligible spending. {r.redeemPoints} points redeem for {money(r.redeemValue)}. Points expire after {r.expiryDays} days.</p></div><button className="secondary" disabled={busy} onClick={() => run("loyalty/expire", {})}>Process expiries</button></div>
+      </section>
+      <div className="two-forms">
+        <Form
+          title="Loyalty rules"
+          busy={busy}
+          button="Update rules"
+          defaults={{ earnSpend: String(r.earnSpend / 100), earnPoints: String(r.earnPoints), redeemPoints: String(r.redeemPoints), redeemValue: String(r.redeemValue / 100), expiryDays: String(r.expiryDays) }}
+          fields={[["earnSpend", "Spend per reward point (₹)", "number"], ["earnPoints", "Points earned", "number"], ["redeemPoints", "Points required to redeem", "number"], ["redeemValue", "Reward discount (₹)", "number"], ["expiryDays", "Point expiry (days)", "number"]]}
+          submit={(v) => run("loyalty/settings", { enabled: true, earnSpend: cents(v.earnSpend), earnPoints: Number(v.earnPoints), redeemPoints: Number(v.redeemPoints), redeemValue: cents(v.redeemValue), expiryDays: Number(v.expiryDays) })}
+        />
+        <section className="panel form-panel"><h2>Customer registration</h2><p>Register customers with name and mobile number in <b>Customers & suppliers</b>. Their balance and purchase visits then appear here automatically.</p><p className="info">Only customers with a saved mobile number can earn or redeem points. This helps avoid assigning points to an anonymous walk-in bill.</p></section>
+      </div>
+      <Table headers={["Customer", "Mobile", "Points", "Purchases", "Recorded spend"]} rows={report.customers.map((c: any) => [<strong>{c.name}</strong>, c.phone || "Mobile needed", <span className="pill">{c.points} points</span>, c.visits, money(c.spend)])} />
+      <Table headers={["Date", "Customer", "Activity", "Points", "Expiry / note"]} rows={report.entries.map((e: any) => [e.at.slice(0, 10), data.parties.find((p) => p.id === e.partyId)?.name ?? "Unknown", <span className="pill">{e.type}</span>, e.points > 0 ? `+${e.points}` : e.points, e.expiresAt ? `${e.expiresAt} · ${e.note}` : e.note])} />
+    </>
   );
 }
 function Chart({ data }: { data: Data }) {

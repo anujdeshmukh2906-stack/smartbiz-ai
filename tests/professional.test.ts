@@ -14,6 +14,7 @@ import { upgrade, professionalAction, csv } from "../server/professional.ts";
 import { forecast } from "../server/forecast.ts";
 import { createStore } from "../server/store.ts";
 import { createApp } from "../server/app.ts";
+import { expireLoyalty, loyaltyReport } from "../server/loyalty.ts";
 function clean() {
   const s = upgrade(seed());
   s.events = [];
@@ -50,6 +51,31 @@ test("invoice snapshots survive edits to product names and business identity", (
   assert.equal(e.lines[0].name, "Whole milk 1L");
   assert.equal(e.business!.name, "Green Basket");
   assert.match(e.invoiceNo!, /^SB-\d{4}-\d{5}$/);
+});
+test("loyalty earns from registered customer purchases and redeems in configured blocks", () => {
+  const s = clean();
+  const first = mutate(s, "sale", {
+    lines: [{ productId: "p2", qty: 1 }], paid: 12500, partyId: "c1", account: "cash",
+  });
+  assert.equal(first.loyaltyPointsEarned, 1);
+  s.parties[0].loyaltyPoints = 100;
+  s.loyaltyEntries!.push({ id: "manual-credit", partyId: "c1", type: "earned", points: 99, remaining: 99, at: new Date().toISOString(), expiresAt: shift(365), note: "Test credit" });
+  const redeemed = mutate(s, "sale", {
+    lines: [{ productId: "p2", qty: 1 }], paid: 7500, partyId: "c1", account: "cash", loyaltyRedeemPoints: 100,
+  });
+  assert.equal(redeemed.loyaltyDiscount, 5000);
+  assert.equal(redeemed.total, 7500);
+  assert.equal(redeemed.loyaltyPointsRedeemed, 100);
+  assert.equal(s.parties[0].loyaltyPoints, 0);
+  assert.equal(loyaltyReport(s).customers[0].visits, 2);
+});
+test("loyalty expiry removes only unused points and is repeat-safe", () => {
+  const s = clean();
+  s.parties[0].loyaltyPoints = 4;
+  s.loyaltyEntries!.push({ id: "old-credit", partyId: "c1", type: "earned", points: 4, remaining: 4, at: shift(-400) + "T00:00:00Z", expiresAt: shift(-1), note: "Old reward" });
+  assert.equal(expireLoyalty(s), 4);
+  assert.equal(s.parties[0].loyaltyPoints, 0);
+  assert.equal(expireLoyalty(s), 0);
 });
 test("full paid invoice return reverses stock, cash, COGS, revenue and tax once", () => {
   const s = clean(),
