@@ -2,6 +2,7 @@ import { randomUUID } from "node:crypto";
 import { day, balances, type State, type Event } from "./domain.ts";
 import { initOperations } from "./operations.ts";
 import { initLoyalty, reverseLoyalty } from "./loyalty.ts";
+import { initAutopilot } from "./autopilot.ts";
 
 export type Settings = {
   name: string;
@@ -12,6 +13,7 @@ export type Settings = {
   invoicePrefix: string;
   gstEnabled: boolean;
   terms: string;
+  timezone?: string;
 };
 export const defaultSettings: Settings = {
   name: "Green Basket",
@@ -23,12 +25,35 @@ export const defaultSettings: Settings = {
   gstEnabled: false,
   terms:
     "Thank you for shopping with us. Please retain this invoice for returns.",
+  timezone: "Asia/Kolkata",
 };
+export function isValidTimezone(tz: string): boolean {
+  try {
+    Intl.DateTimeFormat(undefined, { timeZone: tz });
+    return true;
+  } catch {
+    return false;
+  }
+}
+export function shopDate(timezone = "Asia/Kolkata", when = new Date()): string {
+  try {
+    return new Intl.DateTimeFormat("en-CA", {
+      timeZone: timezone,
+      year: "numeric",
+      month: "2-digit",
+      day: "2-digit",
+    }).format(when);
+  } catch {
+    return when.toISOString().slice(0, 10);
+  }
+}
 export function upgrade(s: State) {
   initOperations(s);
   s.settings ??= { ...defaultSettings };
+  s.settings.timezone ??= "Asia/Kolkata";
   s.quotes ??= [];
   initLoyalty(s);
+  initAutopilot(s);
   s.products.forEach((p, i) => {
     p.unit ??= "pcs";
     p.gstRate ??= 0;
@@ -140,6 +165,150 @@ export function professionalAction(s: State, type: string, b: any): Event {
     e.loyaltyPointsRedeemed = original.loyaltyPointsRedeemed;
     e.loyaltyDiscount = original.loyaltyDiscount;
     reverseLoyalty(s, original);
+  } else if (type === "sale-return-itemized") {
+    const original = s.events.find(
+      (x) => x.id === b.saleId && x.type === "sale",
+    );
+    if (!original) throw Error("Sale not found");
+    if (original.lines.some((l) => !l.batchId))
+      throw Error(
+        "Historical seed invoices have no reversible batch allocations",
+      );
+    const priorReturns = s.events.filter(
+      (x) => x.type === "sale-return" && x.originalId === original.id,
+    );
+    const returnedByBatch = new Map<string, number>();
+    for (const pr of priorReturns) {
+      for (const l of pr.lines) {
+        if (l.batchId) {
+          returnedByBatch.set(
+            l.batchId,
+            (returnedByBatch.get(l.batchId) ?? 0) + l.qty,
+          );
+        }
+      }
+    }
+    const reqLines: { productId: string; qty: number }[] = b.lines ?? [];
+    if (!reqLines.length) throw Error("Select at least one line to return");
+    const seenProducts = new Set<string>();
+    const allocatedLines: any[] = [];
+    const batchRestores: { batch: (typeof s.batches)[number]; qty: number }[] = [];
+    for (const req of reqLines) {
+      if (seenProducts.has(req.productId))
+        throw Error("Combine duplicate products in return request");
+      seenProducts.add(req.productId);
+      const candidates = original.lines
+        .filter((l) => l.productId === req.productId)
+        .reverse();
+      if (!candidates.length)
+        throw Error(`Product ${req.productId} is not on this invoice`);
+      let need = req.qty;
+      for (const l of candidates) {
+        if (need <= 0) break;
+        const already = returnedByBatch.get(l.batchId) ?? 0;
+        const avail = l.qty - already;
+        if (avail <= 0) continue;
+        const take = Math.min(need, avail);
+        const batch = s.batches.find((x) => x.id === l.batchId);
+        if (!batch) throw Error("Original batch not found");
+        batchRestores.push({ batch, qty: take });
+        const ratio = take / l.qty;
+        const lineDiscount = Math.round((l.discount ?? 0) * ratio);
+        const lineTaxable = l.price * take - lineDiscount;
+        const lineTax = Math.round((l.tax ?? 0) * ratio);
+        const lineCost = Math.round(l.cost * ratio);
+        allocatedLines.push({
+          ...l,
+          qty: take,
+          discount: lineDiscount,
+          taxable: lineTaxable,
+          tax: lineTax,
+          cost: lineCost,
+        });
+        returnedByBatch.set(l.batchId, already + take);
+        need -= take;
+      }
+      if (need > 0)
+        throw Error(
+          `Return quantity exceeds remaining sold quantity for ${req.productId}`,
+        );
+    }
+    const subtotal = allocatedLines.reduce(
+      (a, l) => a + (l.taxable ?? l.price * l.qty - (l.discount ?? 0)),
+      0,
+    );
+    const tax = allocatedLines.reduce((a, l) => a + (l.tax ?? 0), 0);
+    const cost = allocatedLines.reduce((a, l) => a + l.cost, 0);
+    const discount = allocatedLines.reduce(
+      (a, l) => a + (l.discount ?? 0),
+      0,
+    );
+    const total = subtotal + tax;
+
+    const alreadyReturnedTotal = priorReturns.reduce((a, r) => a + r.total, 0);
+    const alreadyReducedDue = priorReturns.reduce(
+      (a, r) => a + Math.max(0, r.total - r.paid),
+      0,
+    );
+    const originalUnpaid = Math.max(
+      0,
+      original.total - original.paid - alreadyReducedDue,
+    );
+    const customer = original.partyId
+      ? s.parties.find((p) => p.id === original.partyId && p.kind === "customer")
+      : undefined;
+    const dueReduction =
+      customer && originalUnpaid > 0
+        ? Math.min(total, originalUnpaid, customer.due)
+        : 0;
+    const cashRefund = total - dueReduction;
+    if (balances(s)[e.account as "cash" | "bank"] < cashRefund)
+      throw Error("Insufficient refund funds");
+    for (const restore of batchRestores) {
+      restore.batch.qty += restore.qty;
+    }
+    if (customer && dueReduction > 0) {
+      customer.due -= dueReduction;
+    }
+
+    e.type = "sale-return";
+    e.total = total;
+    e.paid = cashRefund;
+    e.subtotal = subtotal;
+    e.tax = tax;
+    e.cost = cost;
+    e.discount = discount;
+    e.lines = allocatedLines;
+    e.originalId = original.id;
+    const cnSeq = priorReturns.length + 1;
+    e.invoiceNo = `CN-${original.invoiceNo ?? original.id.slice(0, 8)}-${cnSeq}`;
+    e.partyId = original.partyId;
+    e.business = original.business;
+    e.customer = original.customer;
+    e.taxMode = original.taxMode;
+    e.note = [
+      b.note,
+      dueReduction > 0 ? `Adjusted due ₹${(dueReduction / 100).toFixed(2)}` : "",
+      cashRefund > 0 ? `Refunded ₹${(cashRefund / 100).toFixed(2)}` : "",
+    ]
+      .filter(Boolean)
+      .join(" · ");
+
+    const totalSoldQty = original.lines.reduce((a, l) => a + l.qty, 0);
+    const totalReturnedQty =
+      priorReturns.reduce(
+        (a, r) => a + r.lines.reduce((n, l) => n + l.qty, 0),
+        0,
+      ) + allocatedLines.reduce((a, l) => a + l.qty, 0);
+    if (
+      totalReturnedQty >= totalSoldQty ||
+      alreadyReturnedTotal + total >= original.total
+    ) {
+      reverseLoyalty(s, original);
+      e.loyaltyPointsEarned = original.loyaltyPointsEarned;
+      e.loyaltyPointsRedeemed = original.loyaltyPointsRedeemed;
+      e.loyaltyDiscount = original.loyaltyDiscount;
+    }
   } else throw Error("Unknown professional action");
   s.events.push(e);
   return e;

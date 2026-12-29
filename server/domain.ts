@@ -127,6 +127,7 @@ export type State = {
   tasks?: { id: string; title: string; dueDate: string; done: boolean }[];
   loyalty?: import("./loyalty.ts").LoyaltySettings;
   loyaltyEntries?: import("./loyalty.ts").LoyaltyEntry[];
+  autopilot?: import("./autopilot.ts").AutopilotState;
 };
 export function seed(): State {
   const products = [
@@ -315,8 +316,16 @@ export function recommend(
       0,
     );
   const orderCommitment = (s.orders ?? [])
-      .filter((o) => o.status === "ordered")
-      .reduce((a, o) => a + o.total, 0),
+      .filter((o) => o.status === "ordered" || o.status === "partial")
+      .reduce(
+        (a, o) =>
+          a +
+          o.lines.reduce(
+            (n, l) => n + Math.max(0, l.qty - (l.receivedQty ?? 0)) * l.cost,
+            0,
+          ),
+        0,
+      ),
     expenseCommitment = (s.obligations ?? [])
       .filter((o) => o.status === "planned")
       .reduce((a, o) => a + o.amount, 0);
@@ -351,10 +360,10 @@ export function recommend(
             .filter((x) => x.productId === p.id)
             .reduce((a, x) => a + x.qty, 0) +
           (s.orders ?? [])
-            .filter((o) => o.status === "ordered")
+            .filter((o) => o.status === "ordered" || o.status === "partial")
             .flatMap((o) => o.lines)
             .filter((l) => l.productId === p.id)
-            .reduce((a, l) => a + l.qty, 0);
+            .reduce((a, l) => a + Math.max(0, l.qty - (l.receivedQty ?? 0)), 0);
       const options = s.offers
         .filter((o) => o.productId === p.id)
         .map((o) => {

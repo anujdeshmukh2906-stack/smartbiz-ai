@@ -5,14 +5,21 @@ export type PurchaseOrder = {
   number: string;
   key: string;
   request: string;
-  status: "ordered" | "received" | "cancelled";
+  status: "ordered" | "partial" | "received" | "cancelled";
   supplierId: string;
   created: string;
   expected: string;
-  lines: { productId: string; qty: number; cost: number }[];
+  lines: { productId: string; qty: number; cost: number; receivedQty?: number }[];
   total: number;
   receivedAt?: string;
   receiptRequest?: string;
+  receipts?: {
+    at: string;
+    account: "cash" | "bank";
+    paid: number;
+    total: number;
+    lines: { productId: string; qty: number; code: string; expiry: string }[];
+  }[];
 };
 export type Obligation = {
   id: string;
@@ -21,6 +28,8 @@ export type Obligation = {
   amount: number;
   status: "planned" | "paid" | "cancelled";
   eventId?: string;
+  recurrence?: "none" | "weekly" | "monthly" | "quarterly";
+  seriesId?: string;
 };
 export type Closing = {
   id: string;
@@ -153,6 +162,30 @@ export function createOrder(s: State, b: any) {
   s.orders!.push(order);
   return order;
 }
+export function openOrderRemainingTotal(order: PurchaseOrder) {
+  return order.lines.reduce(
+    (a, l) => a + Math.max(0, l.qty - (l.receivedQty ?? 0)) * l.cost,
+    0,
+  );
+}
+export function isOpenOrder(order: PurchaseOrder) {
+  return order.status === "ordered" || order.status === "partial";
+}
+export function nextRecurringDate(
+  dueDate: string,
+  recurrence?: "none" | "weekly" | "monthly" | "quarterly",
+) {
+  if (!recurrence || recurrence === "none") return null;
+  if (recurrence === "weekly") return shift(7, dueDate);
+  const [y, m, d] = dueDate.split("-").map(Number);
+  const addMonths = recurrence === "monthly" ? 1 : 3;
+  const target = new Date(Date.UTC(y, m - 1 + addMonths, 1));
+  const lastDay = new Date(
+    Date.UTC(target.getUTCFullYear(), target.getUTCMonth() + 1, 0),
+  ).getUTCDate();
+  target.setUTCDate(Math.min(d, lastDay));
+  return target.toISOString().slice(0, 10);
+}
 export function receiveOrder(s: State, id: string, b: any) {
   const order = s.orders?.find((o) => o.id === id);
   if (!order) throw Error("Order not found");
@@ -161,36 +194,92 @@ export function receiveOrder(s: State, id: string, b: any) {
       throw Error("Order already received with different receipt details");
     return order;
   }
-  if (order.status !== "ordered")
+  if (!isOpenOrder(order))
     throw Error("Cancelled order cannot be received");
-  if (b.paid > order.total) throw Error("Payment exceeds order total");
-  if (
-    b.lines.length !== order.lines.length ||
-    new Set(b.lines.map((l: any) => l.productId)).size !== order.lines.length
-  )
-    throw Error("Supply expiry and batch information for every line");
+  const isPartialCall = Boolean(b.partial);
+  if (!isPartialCall && order.status === "ordered") {
+    if (
+      b.lines.length !== order.lines.length ||
+      new Set(b.lines.map((l: any) => l.productId)).size !== order.lines.length
+    )
+      throw Error("Supply expiry and batch information for every line");
+  }
+  const seen = new Set<string>();
+  const receiptItems: {
+    line: PurchaseOrder["lines"][number];
+    qty: number;
+    code: string;
+    expiry: string;
+  }[] = [];
+  for (const input of b.lines) {
+    if (seen.has(input.productId))
+      throw Error("Duplicate product in receipt");
+    seen.add(input.productId);
+    const line = order.lines.find((x) => x.productId === input.productId);
+    if (!line) throw Error("Missing batch information");
+    const remaining = line.qty - (line.receivedQty ?? 0);
+    if (remaining <= 0)
+      throw Error(`All ordered units already received for ${input.productId}`);
+    const qtyToReceive = input.qty ?? remaining;
+    if (!Number.isInteger(qtyToReceive) || qtyToReceive < 1 || qtyToReceive > remaining)
+      throw Error(`Receive quantity must be between 1 and ${remaining}`);
+    receiptItems.push({
+      line,
+      qty: qtyToReceive,
+      code: input.code,
+      expiry: input.expiry,
+    });
+  }
+  const receiptTotal = receiptItems.reduce(
+    (a, x) => a + x.qty * x.line.cost,
+    0,
+  );
+  if (b.paid > receiptTotal)
+    throw Error(
+      isPartialCall
+        ? "Payment exceeds this delivery's total"
+        : "Payment exceeds order total",
+    );
   let paid = b.paid;
-  for (const line of order.lines) {
-    const batch = b.lines.find((x: any) => x.productId === line.productId);
-    if (!batch) throw Error("Missing batch information");
-    const part = Math.min(paid, line.qty * line.cost);
+  for (const item of receiptItems) {
+    const part = Math.min(paid, item.qty * item.line.cost);
     mutate(s, "purchase", {
       partyId: order.supplierId,
-      productId: line.productId,
-      qty: line.qty,
-      cost: line.cost,
+      productId: item.line.productId,
+      qty: item.qty,
+      cost: item.line.cost,
       paid: part,
       account: b.account,
-      expiry: batch.expiry,
-      code: batch.code,
-      note: `Received ${order.number}`,
+      expiry: item.expiry,
+      code: item.code,
+      note: `Received ${order.number}${item.qty < item.line.qty ? ` (${item.qty}/${item.line.qty})` : ""}`,
       key: randomUUID(),
     });
+    item.line.receivedQty = (item.line.receivedQty ?? 0) + item.qty;
     paid -= part;
   }
-  order.status = "received";
-  order.receiptRequest = JSON.stringify(b);
-  order.receivedAt = new Date().toISOString();
+  const now = new Date().toISOString();
+  order.receipts ??= [];
+  order.receipts.push({
+    at: now,
+    account: b.account,
+    paid: b.paid,
+    total: receiptTotal,
+    lines: receiptItems.map((x) => ({
+      productId: x.line.productId,
+      qty: x.qty,
+      code: x.code,
+      expiry: x.expiry,
+    })),
+  });
+  const allDone = order.lines.every(
+    (l) => (l.receivedQty ?? 0) >= l.qty,
+  );
+  order.status = allDone ? "received" : "partial";
+  if (allDone) {
+    order.receiptRequest = JSON.stringify(b);
+    order.receivedAt = now;
+  }
   return order;
 }
 export function stockCount(s: State, b: any) {
@@ -272,6 +361,18 @@ export function payObligation(s: State, id: string, b: any) {
   });
   obligation.status = "paid";
   obligation.eventId = e.id;
+  const nextDue = nextRecurringDate(obligation.dueDate, obligation.recurrence);
+  if (nextDue) {
+    s.obligations!.push({
+      id: randomUUID(),
+      title: obligation.title,
+      dueDate: nextDue,
+      amount: obligation.amount,
+      status: "planned",
+      recurrence: obligation.recurrence,
+      seriesId: obligation.seriesId ?? obligation.id,
+    });
+  }
   return obligation;
 }
 export function planning(s: State) {
@@ -279,11 +380,11 @@ export function planning(s: State) {
   const m = metrics(s),
     start = m.balances.cash + m.balances.bank,
     planned = s.obligations!.filter((o) => o.status === "planned"),
-    orders = s.orders!.filter((o) => o.status === "ordered"),
+    orders = s.orders!.filter(isOpenOrder),
     approved = s.decisions.filter((d) => d.status === "approved");
   const reserved =
     planned.reduce((a, o) => a + o.amount, 0) +
-    orders.reduce((a, o) => a + o.total, 0) +
+    orders.reduce((a, o) => a + openOrderRemainingTotal(o), 0) +
     approved.reduce((a, d) => a + d.items.reduce((n, x) => n + x.spend, 0), 0) +
     m.supplierDues +
     Math.max(0, m.taxCollected);
@@ -300,7 +401,7 @@ export function planning(s: State) {
           .reduce((a, o) => a + o.amount, 0) +
         orders
           .filter((o) => (o.expected < day() ? day() : o.expected) === date)
-          .reduce((a, o) => a + o.total, 0);
+          .reduce((a, o) => a + openOrderRemainingTotal(o), 0);
     running -= out;
     return { date, out, balance: running };
   });

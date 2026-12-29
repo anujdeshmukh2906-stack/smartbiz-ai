@@ -27,6 +27,9 @@ import type { State, Decision } from "../server/domain";
 import "./style.css";
 import "./professional.css";
 import "./operations.css";
+import "./theme.css";
+import { useTheme, ThemeToggle } from "./theme";
+import { AutopilotBell, AutopilotStrip } from "./ai-panel";
 import { Operations } from "./operations";
 import { ClipboardCheck, CalendarDays, SlidersHorizontal } from "lucide-react";
 import { Settings, BrainCircuit, FileText } from "lucide-react";
@@ -105,14 +108,32 @@ function App() {
     [notice, setNotice] = useState(""),
     [search, setSearch] = useState(""),
     [needsLogin, setNeedsLogin] = useState(false),
-    [quoteForSale, setQuoteForSale] = useState<any>(null);
+    [quoteForSale, setQuoteForSale] = useState<any>(null),
+    [autopilot, setAutopilot] = useState<any>(null);
+  const { pref: themePref, setPref: setThemePref } = useTheme();
   const refresh = async () => setData(await api("state"));
+  const refreshAutopilot = async () => {
+    try {
+      setAutopilot(await api("operations/autopilot"));
+    } catch {
+      // background poll errors should stay silent
+    }
+  };
   useEffect(() => {
-    refresh().catch((e) => {
-      if (e.message === "Sign in required") setNeedsLogin(true);
-      else setError(e.message);
-    });
+    refresh()
+      .then(() => refreshAutopilot())
+      .catch((e) => {
+        if (e.message === "Sign in required") setNeedsLogin(true);
+        else setError(e.message);
+      });
   }, []);
+  useEffect(() => {
+    if (!data || needsLogin) return;
+    const id = window.setInterval(() => {
+      refreshAutopilot();
+    }, 60000);
+    return () => window.clearInterval(id);
+  }, [Boolean(data), needsLogin]);
   const run = async (path: string, body: unknown) => {
     if (busy) return;
     setBusy(true);
@@ -133,8 +154,11 @@ function App() {
   if (needsLogin)
     return (
       <Login
+        themePref={themePref}
+        onThemeChange={setThemePref}
         onSuccess={async () => {
           await refresh();
+          await refreshAutopilot();
           setNeedsLogin(false);
         }}
       />
@@ -142,7 +166,11 @@ function App() {
   if (!data)
     return (
       <main className="loading">
-        <ShieldCheck size={44} />
+        <img
+          src="/brand/smartbiz-spark-icon.svg"
+          alt="SMARTBIZ AI"
+          className="loading-brand-mark"
+        />
         <h1>SMARTBIZ AI</h1>
         <p>{error || "Opening your shop…"}</p>
       </main>
@@ -172,11 +200,15 @@ function App() {
       <aside>
         <a className="brand" onClick={() => navigate("Overview")}>
           <span className="brand-icon">
-            <ShieldCheck />
+            <img
+              src="/brand/smartbiz-spark-icon.svg"
+              alt="SMARTBIZ AI"
+              className="brand-mark"
+            />
           </span>
           <div>
             SMARTBIZ <b>AI</b>
-            <small>YOUR SHOP. ONE SMARTER SYSTEM.</small>
+            <small>AI · BUILT FOR BUSINESS</small>
           </div>
         </a>
         <div className="shop">
@@ -220,6 +252,15 @@ function App() {
               onNavigate={(p, q) => {
                 navigate(p);
                 if (q) setSearch(q);
+              }}
+            />
+            <ThemeToggle pref={themePref} onChange={setThemePref} compact />
+            <AutopilotBell
+              autopilot={autopilot}
+              onNavigate={navigate}
+              onRefresh={(next) => {
+                setAutopilot(next);
+                refresh().catch(() => {});
               }}
             />
             <span className="online">
@@ -266,7 +307,9 @@ function App() {
                   day: "numeric",
                   month: "short",
                   year: "numeric",
-                })}
+                  timeZone: data.settings?.timezone ?? "Asia/Kolkata",
+                })}{" "}
+                · {data.settings?.timezone ?? "Asia/Kolkata"}
               </span>
               <button
                 className="primary"
@@ -311,10 +354,23 @@ function App() {
               data={data}
               run={run}
               busy={busy}
+              onNavigate={navigate}
+              onAutopilotChange={(next) => {
+                setAutopilot(next);
+                refresh().catch(() => {});
+              }}
             />
           )}
           {page === "Overview" && (
             <>
+              <AutopilotStrip
+                autopilot={autopilot}
+                onNavigate={navigate}
+                onRefresh={(next) => {
+                  setAutopilot(next);
+                  refresh().catch(() => {});
+                }}
+              />
               <div className="metrics">
                 {[
                   [
@@ -502,7 +558,13 @@ function App() {
             <Intelligence data={data} run={run} busy={busy} />
           )}
           {page === "Business settings" && (
-            <BusinessSettingsPanel data={data} run={run} busy={busy} />
+            <BusinessSettingsPanel
+              data={data}
+              run={run}
+              busy={busy}
+              themePref={themePref}
+              onThemeChange={setThemePref}
+            />
           )}
           {page === "Inventory" && (
             <>
@@ -1733,15 +1795,30 @@ function Chart({ data }: { data: Data }) {
     </div>
   );
 }
-function Login({ onSuccess }: { onSuccess: () => Promise<void> }) {
+function Login({
+  onSuccess,
+  themePref,
+  onThemeChange,
+}: {
+  onSuccess: () => Promise<void>;
+  themePref: "light" | "dark" | "system";
+  onThemeChange: (next: "light" | "dark" | "system") => void;
+}) {
   const [password, setPassword] = useState(""),
     [error, setError] = useState(""),
     [busy, setBusy] = useState(false);
   return (
     <div className="login-page">
       <section className="panel login-panel">
+        <div className="login-theme-corner">
+          <ThemeToggle pref={themePref} onChange={onThemeChange} compact />
+        </div>
         <span className="brand-icon">
-          <ShieldCheck />
+          <img
+            src="/brand/smartbiz-spark-icon.svg"
+            alt="SMARTBIZ AI"
+            className="brand-mark"
+          />
         </span>
         <div className="eyebrow">SMARTBIZ AI · OWNER WORKSPACE</div>
         <h1>Welcome to your smarter shop.</h1>

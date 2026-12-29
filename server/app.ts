@@ -23,6 +23,7 @@ import {
   reportRows,
   professionalAction,
   finalizeInvoice,
+  isValidTimezone,
 } from "./professional.ts";
 import { expireLoyalty, loyaltyReport, type LoyaltySettings } from "./loyalty.ts";
 const money = z.number().int().min(0).max(100000000),
@@ -80,10 +81,24 @@ const schemas: Record<string, z.ZodType> = {
     note: z.string().min(1).max(500),
     key: z.string().uuid(),
   }),
+  "sale-return-itemized": z.object({
+    saleId: id,
+    account: z.enum(["cash", "bank"]),
+    note: z.string().min(1).max(500),
+    key: z.string().uuid(),
+    lines: z
+      .array(z.object({ productId: id, qty }))
+      .min(1)
+      .max(100),
+  }),
 };
 export function createApp(
   store: Awaited<ReturnType<typeof createStore>>,
-  options: { auth?: boolean } = {},
+  options: {
+    auth?: boolean;
+    scheduler?: import("./autopilot.ts").AutopilotScheduler;
+    envPath?: string;
+  } = {},
 ) {
   const app = express();
   app.disable("x-powered-by");
@@ -158,7 +173,13 @@ export function createApp(
       return res.status(401).json({ error: "Sign in required" });
     next();
   });
-  app.use("/api/operations", operationsRouter(store));
+  app.use(
+    "/api/operations",
+    operationsRouter(store, {
+      scheduler: options.scheduler,
+      envPath: options.envPath,
+    }),
+  );
   app.get("/api/state", async (_req, res) => {
     const s = await store.read();
     res.json({
@@ -194,7 +215,9 @@ export function createApp(
     const body = schema.parse(req.body);
     res.json(
       await store.transaction((s) =>
-        ["transfer", "sale-return"].includes(String(req.params.type))
+        ["transfer", "sale-return", "sale-return-itemized"].includes(
+          String(req.params.type),
+        )
           ? professionalAction(s, String(req.params.type), body)
           : mutate(s, String(req.params.type), body),
       ),
@@ -388,8 +411,11 @@ export function createApp(
         invoicePrefix: z.string().regex(/^[A-Z0-9-]{1,12}$/),
         gstEnabled: z.boolean(),
         terms: z.string().max(500),
+        timezone: z.string().min(1).max(60).default("Asia/Kolkata"),
       })
       .parse(req.body);
+    if (!isValidTimezone(value.timezone))
+      throw Error("Select a valid IANA business timezone");
     if (
       value.gstEnabled &&
       !/^[0-9]{2}[A-Z]{5}[0-9]{4}[A-Z][0-9A-Z]Z[0-9A-Z]$/.test(value.gstin)

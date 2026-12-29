@@ -11,7 +11,18 @@ import {
   planning,
   verifyAudit,
 } from "./operations.ts";
-import { localAnswer, openAIAnswer } from "./advisor.ts";
+import { askAdvisor, localAnswer, testAIConnection } from "./advisor.ts";
+import {
+  getAIConfigStatus,
+  getProviderCredentials,
+  saveAIConfig,
+} from "./ai-config.ts";
+import {
+  applyAutopilotScan,
+  applyCloudBriefing,
+  initAutopilot,
+  type AutopilotScheduler,
+} from "./autopilot.ts";
 import { forecast } from "./forecast.ts";
 const amount = z.number().int().min(0).max(100000000),
   id = z.string().min(1).max(100),
@@ -20,8 +31,22 @@ const amount = z.number().int().min(0).max(100000000),
   account = z.enum(["cash", "bank"]);
 export function operationsRouter(
   store: Awaited<ReturnType<typeof createStore>>,
+  options: { scheduler?: AutopilotScheduler; envPath?: string } = {},
 ) {
   const router = express.Router();
+  const buildAutopilotPayload = (s: Awaited<ReturnType<typeof store.read>>) => {
+    const ap = initAutopilot(s);
+    const sched = options.scheduler?.status() ?? {
+      running: false,
+      lastCheckedAt: ap.lastRunAt,
+      nextRunAt: null,
+    };
+    return {
+      ...ap,
+      scheduler: sched,
+      unreadCount: ap.alerts.filter((a) => !a.acknowledged).length,
+    };
+  };
   router.get("/", async (_req, res) => {
     const s = await store.read();
     res.json({
@@ -32,14 +57,124 @@ export function operationsRouter(
       audit: [...(s.audit ?? [])].reverse().slice(0, 200),
       auditHealth: verifyAudit(s),
       planning: planning(s),
-      ai: {
-        configured: Boolean(
-          process.env.OPENAI_API_KEY && process.env.OPENAI_MODEL,
-        ),
-        model: process.env.OPENAI_MODEL ?? null,
-        localAvailable: true,
-      },
+      ai: getAIConfigStatus(),
+      autopilot: buildAutopilotPayload(s),
     });
+  });
+  router.get("/ai-config", (_req, res) => {
+    res.json(getAIConfigStatus());
+  });
+  router.post("/ai-config", async (req, res) => {
+    const b = z
+      .object({
+        defaultProvider: z.enum(["local", "openai", "gemini"]).optional(),
+        openaiApiKey: z.string().max(300).optional(),
+        openaiModel: z.string().max(100).optional(),
+        clearOpenaiKey: z.boolean().optional(),
+        geminiApiKey: z.string().max(300).optional(),
+        geminiModel: z.string().max(100).optional(),
+        clearGeminiKey: z.boolean().optional(),
+      })
+      .parse(req.body);
+    res.json(await saveAIConfig(b, options.envPath));
+  });
+  router.post("/ai-config/test", async (req, res) => {
+    const b = z.object({ provider: z.enum(["openai", "gemini"]) }).parse(req.body);
+    const creds = getProviderCredentials(b.provider);
+    if (!creds.key) {
+      return res.status(400).json({
+        error: `${b.provider === "openai" ? "OpenAI" : "Google Gemini"} API key is not saved yet.`,
+      });
+    }
+    try {
+      res.json(await testAIConnection(b.provider, creds));
+    } catch (e: any) {
+      res.status(502).json({
+        error:
+          e.name === "TimeoutError"
+            ? `${b.provider === "openai" ? "OpenAI" : "Google Gemini"} connection timed out.`
+            : e.message,
+      });
+    }
+  });
+  router.get("/autopilot", async (_req, res) => {
+    const s = await store.read();
+    res.json(buildAutopilotPayload(s));
+  });
+  router.post("/autopilot/settings", async (req, res) => {
+    const b = z
+      .object({
+        enabled: z.boolean(),
+        intervalMinutes: z.number().int().min(1).max(1440),
+        autoDraftPlans: z.boolean(),
+        autoExpireLoyalty: z.boolean(),
+        cloudBriefing: z.boolean(),
+        cloudProvider: z.enum(["openai", "gemini"]),
+      })
+      .parse(req.body);
+    await store.transaction((s) => {
+      const ap = initAutopilot(s);
+      ap.settings = b;
+      return ap.settings;
+    }, "Background AI autopilot settings updated");
+    options.scheduler?.reschedule();
+    res.json(buildAutopilotPayload(await store.read()));
+  });
+  router.post("/autopilot/run", async (_req, res) => {
+    if (options.scheduler) {
+      await options.scheduler.runNow({ force: true, withBriefing: true });
+    } else {
+      await store.transaction(
+        (s) => applyAutopilotScan(s, { force: true }),
+        "Background AI scan completed",
+      );
+      const snapshot = await store.read();
+      const ap = initAutopilot(snapshot);
+      if (ap.settings.cloudBriefing) {
+        const provider = ap.settings.cloudProvider;
+        const creds = getProviderCredentials(provider);
+        if (creds.key) {
+          try {
+            const reply = await askAdvisor(
+              snapshot,
+              "Write a concise 3-bullet executive briefing covering today's cash position, expiry/stock risks, and the single highest-priority action to review.",
+              provider,
+              { consent: true, key: creds.key, model: creds.model },
+            );
+            await store.transaction(
+              (s) =>
+                applyCloudBriefing(s, {
+                  provider,
+                  model: creds.model,
+                  text: reply.answer,
+                }),
+              "Background AI executive briefing saved",
+            );
+          } catch (e: any) {
+            await store.transaction((s) => {
+              initAutopilot(s).lastError = e.message ?? "Cloud briefing failed";
+            }, "Background AI briefing note");
+          }
+        }
+      }
+    }
+    res.json(buildAutopilotPayload(await store.read()));
+  });
+  router.post("/autopilot/alerts/ack-all", async (_req, res) => {
+    await store.transaction((s) => {
+      const ap = initAutopilot(s);
+      ap.alerts.forEach((a) => (a.acknowledged = true));
+    }, "Background AI alerts acknowledged");
+    res.json(buildAutopilotPayload(await store.read()));
+  });
+  router.post("/autopilot/alerts/:id/ack", async (req, res) => {
+    await store.transaction((s) => {
+      const ap = initAutopilot(s);
+      const alert = ap.alerts.find((a) => a.id === req.params.id);
+      if (!alert) throw Error("Alert not found");
+      alert.acknowledged = true;
+    }, "Background AI alert acknowledged");
+    res.json(buildAutopilotPayload(await store.read()));
   });
   router.post("/orders", async (req, res) => {
     const b = z
@@ -65,8 +200,16 @@ export function operationsRouter(
       .object({
         paid: amount,
         account,
+        partial: z.boolean().optional(),
         lines: z
-          .array(z.object({ productId: id, code: id, expiry: date }))
+          .array(
+            z.object({
+              productId: id,
+              code: id,
+              expiry: date,
+              qty: qty.optional(),
+            }),
+          )
           .min(1)
           .max(100),
       })
@@ -82,7 +225,7 @@ export function operationsRouter(
     res.json(
       await store.transaction((s) => {
         const o = s.orders?.find((o) => o.id === req.params.id);
-        if (!o || o.status !== "ordered")
+        if (!o || (o.status !== "ordered" && o.status !== "partial"))
           throw Error("Only an open order can be cancelled");
         o.status = "cancelled";
         return o;
@@ -126,6 +269,9 @@ export function operationsRouter(
         title: z.string().trim().min(1).max(120),
         dueDate: date,
         amount: amount.min(1),
+        recurrence: z
+          .enum(["none", "weekly", "monthly", "quarterly"])
+          .default("none"),
       })
       .parse(req.body);
     res.json(
@@ -184,26 +330,22 @@ export function operationsRouter(
     const b = z
       .object({
         question: z.string().trim().min(3).max(1500),
-        provider: z.enum(["local", "openai"]),
+        provider: z.enum(["local", "openai", "gemini"]),
         consent: z.boolean().default(false),
       })
       .parse(req.body);
     const s = await store.read();
     if (b.provider === "local") return res.json(localAnswer(s, b.question));
+    const label = b.provider === "openai" ? "OpenAI" : "Google Gemini";
     if (!b.consent)
-      return res
-        .status(400)
-        .json({
-          error:
-            "Confirm sharing your question and aggregate business figures with OpenAI",
-        });
-    if (!process.env.OPENAI_API_KEY || !process.env.OPENAI_MODEL)
-      return res
-        .status(503)
-        .json({
-          error:
-            "OpenAI is not configured. Set OPENAI_API_KEY and OPENAI_MODEL on the server.",
-        });
+      return res.status(400).json({
+        error: `Confirm sharing your question and aggregate business figures with ${label}`,
+      });
+    const creds = getProviderCredentials(b.provider);
+    if (!creds.key || !creds.model)
+      return res.status(503).json({
+        error: `${label} is not configured. Add your API key in Connected AI advisor → API keys.`,
+      });
     const ip = req.ip ?? "local",
       used = requests.get(ip);
     if (used && used.until > Date.now() && used.count >= 6)
@@ -216,21 +358,19 @@ export function operationsRouter(
     });
     try {
       res.json(
-        await openAIAnswer(s, b.question, {
+        await askAdvisor(s, b.question, b.provider, {
           consent: b.consent,
-          key: process.env.OPENAI_API_KEY,
-          model: process.env.OPENAI_MODEL,
+          key: creds.key,
+          model: creds.model,
         }),
       );
     } catch (e: any) {
-      res
-        .status(502)
-        .json({
-          error:
-            e.name === "TimeoutError"
-              ? "OpenAI timed out; local advice is still available."
-              : e.message,
-        });
+      res.status(502).json({
+        error:
+          e.name === "TimeoutError"
+            ? `${label} timed out; local advice is still available.`
+            : e.message,
+      });
     }
   });
   router.post("/simulate", async (req, res) => {

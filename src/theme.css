@@ -1,0 +1,716 @@
+/* Brand mark (Direction C: Modern intelligence spark) */
+.brand-icon {
+  padding: 0;
+  background: transparent;
+  overflow: hidden;
+  width: 38px;
+  height: 38px;
+  flex-shrink: 0;
+  border-radius: 10px;
+  box-shadow: 0 6px 18px rgba(29, 55, 107, 0.22);
+}
+.brand-mark {
+  display: block;
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+}
+.invoice-brand-mark {
+  width: 44px;
+  height: 44px;
+  border-radius: 12px;
+  display: block;
+  margin-bottom: 10px;
+}
+.loading-brand-mark {
+  width: 58px;
+  height: 58px;
+  border-radius: 15px;
+  box-shadow: 0 12px 30px rgba(29, 55, 107, 0.25);
+}
+
+/* Theme toggle */
+.theme-toggle {
+  display: inline-flex;
+  align-items: center;
+  gap: 2px;
+  padding: 3px;
+  border: 1px solid #d9e4df;
+  background: #f2f6f4;
+  border-radius: 999px;
+}
+.theme-toggle button {
+  border: 0;
+  background: transparent;
+  color: #5b7269;
+  padding: 6px 10px;
+  border-radius: 999px;
+  font-size: 11px;
+  font-weight: 600;
+  gap: 5px;
+  line-height: 1;
+}
+.theme-toggle.compact button {
+  padding: 6px 7px;
+}
+.theme-toggle button:hover {
+  background: rgba(38, 149, 108, 0.1);
+}
+.theme-toggle button.active {
+  background: #ffffff;
+  color: #173b35;
+  box-shadow: 0 1px 4px rgba(18, 43, 36, 0.14);
+}
+.login-theme-corner {
+  display: flex;
+  justify-content: flex-end;
+  margin-bottom: 16px;
+}
+
+/* Live Background AI Bell & Popover */
+.ai-bell-wrap {
+  position: relative;
+}
+.ai-bell-btn {
+  position: relative;
+  width: 38px;
+  height: 38px;
+  padding: 0;
+  border-radius: 10px;
+  border: 1px solid #dce6e2;
+  background: #fff;
+  color: #2c4a42;
+}
+.ai-bell-badge {
+  position: absolute;
+  top: -5px;
+  right: -5px;
+  min-width: 18px;
+  height: 18px;
+  padding: 0 5px;
+  border-radius: 999px;
+  background: #c84b31;
+  color: #fff;
+  font-size: 10px;
+  font-weight: 700;
+  display: grid;
+  place-items: center;
+  border: 2px solid #fff;
+}
+.ai-live-dot {
+  position: absolute;
+  bottom: 5px;
+  right: 5px;
+  width: 7px;
+  height: 7px;
+  border-radius: 50%;
+  background: #22a06b;
+  box-shadow: 0 0 0 0 rgba(34, 160, 107, 0.65);
+  animation: ai-pulse 2.2s infinite;
+}
+@keyframes ai-pulse {
+  0% {
+    box-shadow: 0 0 0 0 rgba(34, 160, 107, 0.65);
+  }
+  70% {
+    box-shadow: 0 0 0 6px rgba(34, 160, 107, 0);
+  }
+  100% {
+    box-shadow: 0 0 0 0 rgba(34, 160, 107, 0);
+  }
+}
+.ai-popover {
+  position: absolute;
+  top: 46px;
+  right: 0;
+  width: min(390px, calc(100vw - 24px));
+  max-height: 520px;
+  overflow: auto;
+  background: #fff;
+  border: 1px solid #d9e5e0;
+  border-radius: 14px;
+  box-shadow: 0 18px 46px rgba(15, 38, 32, 0.16);
+  padding: 16px;
+  z-index: 60;
+}
+.ai-popover-head {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 12px;
+  margin-bottom: 12px;
+}
+.ai-popover-head strong {
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  font-size: 13px;
+}
+.ai-popover-actions {
+  display: flex;
+  gap: 6px;
+  flex-wrap: wrap;
+  margin-bottom: 12px;
+}
+.ai-popover-actions button {
+  padding: 6px 10px;
+  font-size: 11px;
+}
+.ai-alert-list {
+  display: grid;
+  gap: 9px;
+}
+.ai-alert-card {
+  border: 1px solid #e1eae6;
+  border-left: 4px solid #2c9670;
+  border-radius: 10px;
+  padding: 11px 12px;
+  background: #f9fcfa;
+  display: grid;
+  gap: 5px;
+}
+.ai-alert-card.critical {
+  border-left-color: #c84b31;
+  background: #fff6f4;
+}
+.ai-alert-card.warning {
+  border-left-color: #c68619;
+  background: #fffaf0;
+}
+.ai-alert-card.info {
+  border-left-color: #3b6fd4;
+  background: #f4f7fe;
+}
+.ai-alert-card.success {
+  border-left-color: #1e9664;
+  background: #f1fbf6;
+}
+.ai-alert-card.acked {
+  opacity: 0.62;
+}
+.ai-alert-top {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+.ai-alert-top strong {
+  font-size: 12px;
+}
+.ai-alert-card p {
+  font-size: 11px;
+  line-height: 1.5;
+  color: #536b62;
+}
+.ai-alert-foot {
+  display: flex;
+  gap: 8px;
+  flex-wrap: wrap;
+  margin-top: 4px;
+}
+.ai-alert-foot button {
+  padding: 5px 9px;
+  font-size: 11px;
+}
+
+/* Background AI Live Strip */
+.autopilot-strip {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 16px;
+  flex-wrap: wrap;
+  padding: 14px 18px;
+  margin-bottom: 20px;
+  border-radius: 12px;
+  border: 1px solid #d2e6de;
+  background: linear-gradient(110deg, #f3faf6 0%, #f1f5fe 100%);
+}
+.autopilot-strip-main {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  min-width: 0;
+  flex: 1;
+}
+.autopilot-strip-icon {
+  width: 36px;
+  height: 36px;
+  border-radius: 10px;
+  background: #1d376b;
+  color: #55dbbd;
+  display: grid;
+  place-items: center;
+  flex-shrink: 0;
+}
+.autopilot-strip strong {
+  display: block;
+  font-size: 13px;
+  color: #172a50;
+}
+.autopilot-strip small {
+  color: #556b7a;
+  font-size: 11px;
+  margin-top: 2px;
+}
+.autopilot-strip-actions {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+.autopilot-strip-actions button {
+  padding: 8px 12px;
+  font-size: 12px;
+}
+
+/* AI API Key Settings & Autopilot Management Cards */
+.ai-cards-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(300px, 1fr));
+  gap: 16px;
+  margin-top: 14px;
+}
+.ai-provider-card {
+  border: 1px solid #dce6e2;
+  border-radius: 12px;
+  padding: 18px;
+  background: #fafcfb;
+  display: grid;
+  gap: 12px;
+}
+.ai-provider-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+}
+.ai-provider-head strong {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  font-size: 14px;
+}
+.ai-status-badge {
+  font-size: 10px;
+  font-weight: 700;
+  letter-spacing: 0.4px;
+  padding: 4px 8px;
+  border-radius: 999px;
+  background: #e9eeed;
+  color: #5c6f69;
+  text-transform: uppercase;
+}
+.ai-status-badge.connected {
+  background: #dcf4e8;
+  color: #146c49;
+}
+.ai-key-row {
+  display: flex;
+  gap: 8px;
+  align-items: center;
+}
+.ai-key-row input {
+  flex: 1;
+}
+.ai-key-row button {
+  padding: 10px;
+  flex-shrink: 0;
+}
+.ai-briefing-card {
+  border: 1px solid #cfe0f5;
+  background: linear-gradient(135deg, #f4f8ff, #f2fbf7);
+  border-radius: 12px;
+  padding: 16px 18px;
+  margin: 14px 0;
+}
+.ai-briefing-card p {
+  white-space: pre-wrap;
+  line-height: 1.65;
+  margin-top: 8px;
+  font-size: 13px;
+  color: #203c38;
+}
+.spin {
+  animation: spin 1s linear infinite;
+}
+@keyframes spin {
+  to {
+    transform: rotate(360deg);
+  }
+}
+
+/* =====================================================================
+   DARK THEME ([data-theme="dark"])
+   Invoices (.invoice-paper / .print-document) stay crisp light paper!
+   ===================================================================== */
+[data-theme="dark"] {
+  color-scheme: dark;
+  color: #e4edf2;
+  background: #0b1117;
+}
+[data-theme="dark"] body {
+  background: #0b1117;
+  color: #e4edf2;
+}
+[data-theme="dark"] .login-page {
+  background:
+    radial-gradient(ellipse at top right, rgba(29, 55, 107, 0.55), transparent 60%),
+    radial-gradient(ellipse at bottom left, rgba(26, 117, 87, 0.25), transparent 55%),
+    #090f15;
+}
+[data-theme="dark"] .login-panel > p,
+[data-theme="dark"] small,
+[data-theme="dark"] .muted,
+[data-theme="dark"] .operations-caption,
+[data-theme="dark"] .breadcrumb,
+[data-theme="dark"] .nav-label,
+[data-theme="dark"] .sidebar-bottom,
+[data-theme="dark"] .page-heading p {
+  color: #93a7b2;
+}
+[data-theme="dark"] h1,
+[data-theme="dark"] h2,
+[data-theme="dark"] h3,
+[data-theme="dark"] .breadcrumb strong,
+[data-theme="dark"] .section-stats strong,
+[data-theme="dark"] .brand {
+  color: #eef4f7;
+}
+[data-theme="dark"] .brand b {
+  color: #55dbbd;
+}
+[data-theme="dark"] .brand small {
+  color: #8ba6ba;
+}
+[data-theme="dark"] label {
+  color: #adc0cb;
+}
+[data-theme="dark"] aside,
+[data-theme="dark"] header {
+  background: #101720;
+  border-color: #212e3b;
+}
+[data-theme="dark"] .shop {
+  border-color: #243342;
+  background: #151f2a;
+}
+[data-theme="dark"] .shop-avatar {
+  background: #2f2a1d;
+  color: #e7c976;
+}
+[data-theme="dark"] nav button {
+  color: #9cb0bc;
+}
+[data-theme="dark"] nav button:hover {
+  background: #18232f;
+  color: #eef4f7;
+}
+[data-theme="dark"] nav button.selected {
+  background: rgba(85, 219, 189, 0.14);
+  color: #63e6c8;
+}
+[data-theme="dark"] .new {
+  background: rgba(85, 219, 189, 0.2);
+  color: #79ebd1;
+}
+[data-theme="dark"] .sidebar-bottom a {
+  color: #8eb3a5;
+}
+[data-theme="dark"] .workspace,
+[data-theme="dark"] main {
+  background: #0b1117;
+}
+[data-theme="dark"] button,
+[data-theme="dark"] .button {
+  background: #18232e;
+  border-color: #293847;
+  color: #dce7ed;
+}
+[data-theme="dark"] button:hover,
+[data-theme="dark"] .button:hover {
+  background: #20303f;
+  border-color: #364b5f;
+}
+[data-theme="dark"] button.primary,
+[data-theme="dark"] .button.primary {
+  background: #1f8e67;
+  border-color: #27a378;
+  color: #f4fbf8;
+}
+[data-theme="dark"] button.primary:hover,
+[data-theme="dark"] .button.primary:hover {
+  background: #23a175;
+}
+[data-theme="dark"] .text-button {
+  background: transparent;
+  border-color: transparent;
+  color: #9eb3bf;
+}
+[data-theme="dark"] .text-button:hover {
+  background: #192430;
+  color: #eef4f7;
+}
+[data-theme="dark"] input,
+[data-theme="dark"] select,
+[data-theme="dark"] textarea {
+  background: #0f161f;
+  border-color: #2a3a4a;
+  color: #e6eff4;
+}
+[data-theme="dark"] input:focus,
+[data-theme="dark"] select:focus,
+[data-theme="dark"] textarea:focus {
+  border-color: #46c89d;
+  box-shadow: 0 0 0 3px rgba(70, 200, 157, 0.16);
+}
+[data-theme="dark"] .panel,
+[data-theme="dark"] .metric,
+[data-theme="dark"] .stat,
+[data-theme="dark"] .section-stats > div,
+[data-theme="dark"] .table-wrap,
+[data-theme="dark"] .receiving-dialog,
+[data-theme="dark"] .pos-card,
+[data-theme="dark"] .product-card,
+[data-theme="dark"] .product-detail-modal,
+[data-theme="dark"] .quick-find-menu,
+[data-theme="dark"] .modal-card,
+[data-theme="dark"] .decision-card,
+[data-theme="dark"] .loyalty-card,
+[data-theme="dark"] .ai-provider-card {
+  background: #131b24;
+  border-color: #22303e;
+  color: #e4edf2;
+}
+[data-theme="dark"] .ai-hero {
+  background: linear-gradient(125deg, #162a4b 0%, #113a31 100%);
+  border: 1px solid #264857;
+}
+[data-theme="dark"] .ai-hero h2,
+[data-theme="dark"] .ai-hero p,
+[data-theme="dark"] .ai-hero .eyebrow {
+  color: #eef7f4;
+}
+[data-theme="dark"] .autopilot-strip {
+  background: linear-gradient(110deg, #12242c 0%, #17233b 100%);
+  border-color: #284054;
+}
+[data-theme="dark"] .autopilot-strip strong {
+  color: #eef5fa;
+}
+[data-theme="dark"] .autopilot-strip small {
+  color: #9cb2c2;
+}
+[data-theme="dark"] .ai-briefing-card {
+  background: linear-gradient(135deg, #152236, #112622);
+  border-color: #28455d;
+}
+[data-theme="dark"] .ai-briefing-card p {
+  color: #dde9ef;
+}
+[data-theme="dark"] .ai-status-badge {
+  background: #23303d;
+  color: #9fb2be;
+}
+[data-theme="dark"] .ai-status-badge.connected {
+  background: rgba(53, 199, 141, 0.2);
+  color: #6be5b5;
+}
+[data-theme="dark"] .theme-toggle {
+  background: #16202b;
+  border-color: #283747;
+}
+[data-theme="dark"] .theme-toggle button {
+  color: #94a8b4;
+}
+[data-theme="dark"] .theme-toggle button.active {
+  background: #253445;
+  color: #f0f7fa;
+  box-shadow: 0 1px 4px rgba(0, 0, 0, 0.35);
+}
+[data-theme="dark"] .ai-bell-btn {
+  background: #16202b;
+  border-color: #283747;
+  color: #dbe6ec;
+}
+[data-theme="dark"] .ai-bell-badge {
+  border-color: #101720;
+}
+[data-theme="dark"] .ai-popover {
+  background: #141d27;
+  border-color: #293a4a;
+  box-shadow: 0 20px 50px rgba(0, 0, 0, 0.55);
+}
+[data-theme="dark"] .ai-alert-card {
+  background: #18232f;
+  border-color: #273746;
+}
+[data-theme="dark"] .ai-alert-card.critical {
+  background: rgba(200, 75, 49, 0.14);
+}
+[data-theme="dark"] .ai-alert-card.warning {
+  background: rgba(198, 134, 25, 0.13);
+}
+[data-theme="dark"] .ai-alert-card.info {
+  background: rgba(59, 111, 212, 0.14);
+}
+[data-theme="dark"] .ai-alert-card.success {
+  background: rgba(30, 150, 100, 0.15);
+}
+[data-theme="dark"] .ai-alert-card p {
+  color: #b4c6d1;
+}
+[data-theme="dark"] table,
+[data-theme="dark"] th,
+[data-theme="dark"] td {
+  border-color: #22303e !important;
+  color: #dce6ec;
+}
+[data-theme="dark"] th {
+  background: #18222e !important;
+  color: #9cb2be !important;
+}
+[data-theme="dark"] tbody tr:hover {
+  background: #192431 !important;
+}
+[data-theme="dark"] .pill,
+[data-theme="dark"] .chip,
+[data-theme="dark"] .badge {
+  background: #20303e;
+  color: #c7dae4;
+  border-color: #2f4355;
+}
+[data-theme="dark"] .info {
+  background: rgba(41, 108, 165, 0.16);
+  border-color: rgba(84, 158, 224, 0.35);
+  color: #b8d8f4;
+}
+[data-theme="dark"] .alert.error,
+[data-theme="dark"] .error,
+[data-theme="dark"] .info.error {
+  background: rgba(195, 70, 56, 0.16);
+  border-color: rgba(224, 102, 86, 0.4);
+  color: #f8bfb8;
+}
+[data-theme="dark"] .alert.success,
+[data-theme="dark"] .notice {
+  background: rgba(35, 161, 117, 0.16);
+  border-color: rgba(65, 204, 155, 0.35);
+  color: #9fe8cb;
+}
+[data-theme="dark"] .advisor-prompts button {
+  background: #192633;
+  border-color: #2c4152;
+  color: #99dbc4;
+}
+[data-theme="dark"] .evidence {
+  border-color: #243544;
+  color: #9db4c0;
+}
+[data-theme="dark"] .evidence pre,
+[data-theme="dark"] code {
+  background: #0d141c;
+  color: #a9e5d0;
+}
+[data-theme="dark"] .advisor-answer {
+  background: #17232f;
+  border-color: #273949;
+}
+[data-theme="dark"] .bar-track,
+[data-theme="dark"] .chart-bar {
+  background: #1d2b38;
+}
+[data-theme="dark"] .online {
+  color: #7ee3bd;
+}
+[data-theme="dark"] .avatar {
+  background: #1d376b;
+  color: #dff8f2;
+}
+[data-theme="dark"] .eyebrow {
+  color: #63d9b4;
+}
+[data-theme="dark"] .quick-find input,
+[data-theme="dark"] .search-box input {
+  background: #131c26;
+  border-color: #273747;
+}
+[data-theme="dark"] .modal-backdrop {
+  background: rgba(4, 8, 12, 0.72);
+}
+[data-theme="dark"] .receive-line {
+  border-color: #243442;
+}
+[data-theme="dark"] .receive-line > strong,
+[data-theme="dark"] .checklist {
+  color: #adc3cd;
+}
+[data-theme="dark"] .negative {
+  color: #f08a78 !important;
+}
+[data-theme="dark"] .pos-cart,
+[data-theme="dark"] .cart-summary,
+[data-theme="dark"] .summary-box,
+[data-theme="dark"] .catalog-card,
+[data-theme="dark"] .metric-card,
+[data-theme="dark"] .card,
+[data-theme="dark"] .stat-card,
+[data-theme="dark"] .tab-bar,
+[data-theme="dark"] .tabs {
+  background-color: #131b24;
+  border-color: #22303e;
+  color: #e4edf2;
+}
+[data-theme="dark"] .tab-bar button.active,
+[data-theme="dark"] .tabs button.active,
+[data-theme="dark"] .filter-btn.active {
+  background: #203242;
+  color: #71e6c3;
+}
+[data-theme="dark"] .loading {
+  background: #0b1117;
+  color: #e4edf2;
+}
+
+/* Keep printable invoices ALWAYS crisp white paper with dark ink */
+.invoice-paper,
+.invoice-paper .print-document {
+  background: #ffffff !important;
+  color: #1f332c !important;
+  color-scheme: light;
+}
+.invoice-paper .print-document h2,
+.invoice-paper .print-document h3,
+.invoice-paper .print-document strong,
+.invoice-paper .print-document th,
+.invoice-paper .print-document td {
+  color: #1f332c !important;
+  border-color: #dbe5e0 !important;
+}
+.invoice-paper .print-document th {
+  background: #f3f7f5 !important;
+}
+.invoice-paper .print-document p,
+.invoice-paper .print-document small {
+  color: #546b62 !important;
+}
+.invoice-paper .invoice-tools {
+  background: #f5f8f7 !important;
+  color: #243b33 !important;
+  border-color: #dce6e2 !important;
+}
+.invoice-paper .invoice-tools button {
+  background: #fff !important;
+  color: #254137 !important;
+  border-color: #cfdcd6 !important;
+}
+@media print {
+  html,
+  body,
+  [data-theme="dark"],
+  [data-theme="dark"] body {
+    background: #ffffff !important;
+    color: #1f332c !important;
+    color-scheme: light !important;
+  }
+}

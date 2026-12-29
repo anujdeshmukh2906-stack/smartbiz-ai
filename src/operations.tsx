@@ -14,6 +14,11 @@ import {
   SlidersHorizontal,
 } from "lucide-react";
 import type { State } from "../server/domain";
+import {
+  AIKeySettings,
+  AutopilotControlPanel,
+  AutopilotStrip,
+} from "./ai-panel";
 const money = (v: number) =>
     new Intl.NumberFormat("en-IN", {
       style: "currency",
@@ -27,6 +32,8 @@ type Props = {
   run: (path: string, body: any) => Promise<any>;
   busy: boolean;
   page: string;
+  onNavigate?: (page: string) => void;
+  onAutopilotChange?: (next: any) => void;
 };
 type Field = {
   id: string;
@@ -207,7 +214,14 @@ function Stats({ items }: { items: [string, React.ReactNode][] }) {
     </div>
   );
 }
-export function Operations({ data, run, busy, page }: Props) {
+export function Operations({
+  data,
+  run,
+  busy,
+  page,
+  onNavigate,
+  onAutopilotChange,
+}: Props) {
   const [ops, setOps] = useState<any>(null),
     [error, setError] = useState("");
   useEffect(() => {
@@ -239,6 +253,14 @@ export function Operations({ data, run, busy, page }: Props) {
   if (page === "Operations desk")
     return (
       <>
+        <AutopilotStrip
+          autopilot={ops.autopilot}
+          onNavigate={(p) => onNavigate?.(p)}
+          onRefresh={(next) => {
+            setOps((prev: any) => ({ ...prev, autopilot: next }));
+            onAutopilotChange?.(next);
+          }}
+        />
         <section className="ai-hero">
           <div>
             <span className="eyebrow">DAILY BUSINESS CONTROL</span>
@@ -446,14 +468,38 @@ export function Operations({ data, run, busy, page }: Props) {
               type: "date",
               default: today(),
             },
+            {
+              id: "recurrence",
+              label: "Repeat cycle",
+              options: [
+                { id: "none", name: "One-time" },
+                { id: "weekly", name: "Weekly" },
+                { id: "monthly", name: "Monthly" },
+                { id: "quarterly", name: "Quarterly" },
+              ],
+            },
           ]}
-          submit={(v) => act("/obligations", { ...v, amount: cents(v.amount) })}
+          submit={(v) =>
+            act("/obligations", {
+              ...v,
+              amount: cents(v.amount),
+              recurrence: v.recurrence || "none",
+            })
+          }
         />
         <Table
-          headers={["Planned expense", "Due", "Amount", "Status", "Actions"]}
+          headers={[
+            "Planned expense",
+            "Due",
+            "Repeat",
+            "Amount",
+            "Status",
+            "Actions",
+          ]}
           rows={ops.obligations.map((o: any) => [
             o.title,
             o.dueDate,
+            <span className="pill">{o.recurrence ?? "none"}</span>,
             money(o.amount),
             <span className="pill">{o.status}</span>,
             o.status === "planned" ? (
@@ -495,7 +541,21 @@ export function Operations({ data, run, busy, page }: Props) {
       </>
     );
   if (page === "What-if lab") return <Simulator data={data} />;
-  if (page === "Connected AI advisor") return <Advisor status={ops.ai} />;
+  if (page === "Connected AI advisor")
+    return (
+      <Advisor
+        status={ops.ai}
+        autopilot={ops.autopilot}
+        onNavigate={onNavigate}
+        onStatusChange={(next) =>
+          setOps((prev: any) => ({ ...prev, ai: next }))
+        }
+        onAutopilotChange={(next) => {
+          setOps((prev: any) => ({ ...prev, autopilot: next }));
+          onAutopilotChange?.(next);
+        }}
+      />
+    );
   return (
     <>
       <div className={"info " + (!ops.auditHealth.valid ? "error" : "")}>
@@ -546,7 +606,7 @@ function OrderScreen({
     [error, setError] = useState(""),
     [receipt, setReceipt] = useState<any>(null),
     [batches, setBatches] = useState<
-      Record<string, { code: string; expiry: string }>
+      Record<string, { code: string; expiry: string; qty?: string }>
     >({}),
     [paid, setPaid] = useState("0"),
     [account, setAccount] = useState("cash");
@@ -697,51 +757,70 @@ function OrderScreen({
           "Status",
           "Actions",
         ]}
-        rows={[...orders].reverse().map((o) => [
-          <strong>
-            {o.number}
-            <small>{o.lines.length} product lines</small>
-          </strong>,
-          data.parties.find((p) => p.id === o.supplierId)?.name,
-          o.expected,
-          money(o.total),
-          <span className="pill">{o.status}</span>,
-          o.status === "ordered" ? (
-            <div className="row-actions">
-              <button
-                disabled={busy}
-                onClick={() => {
-                  setReceipt(o);
-                  setBatches(
-                    Object.fromEntries(
-                      o.lines.map((l: any) => [
-                        l.productId,
-                        {
-                          code: `${o.number}-${l.productId.slice(0, 6)}`,
-                          expiry: "",
-                        },
-                      ]),
-                    ),
-                  );
-                  setPaid("0");
-                  setError("");
-                }}
-              >
-                Receive
-              </button>
-              <button
-                disabled={busy}
-                onClick={() =>
-                  act("/orders/" + o.id + "/cancel", {}).catch(() => {})
-                }
-              >
-                Cancel
-              </button>
-            </div>
-          ) : (
-            "—"
-          ),
-        ])}
+        rows={[...orders].reverse().map((o) => {
+          const remainingVal = o.lines.reduce(
+            (a: number, l: any) =>
+              a + Math.max(0, l.qty - (l.receivedQty ?? 0)) * l.cost,
+            0,
+          );
+          const isOpen = o.status === "ordered" || o.status === "partial";
+          return [
+            <strong>
+              {o.number}
+              <small>
+                {o.lines.length} product lines
+                {o.status === "partial"
+                  ? ` · ${money(remainingVal)} remaining`
+                  : ""}
+              </small>
+            </strong>,
+            data.parties.find((p) => p.id === o.supplierId)?.name,
+            o.expected,
+            money(o.total),
+            <span className={"pill " + (o.status === "partial" ? "amber" : "")}>
+              {o.status}
+            </span>,
+            isOpen ? (
+              <div className="row-actions">
+                <button
+                  disabled={busy}
+                  onClick={() => {
+                    setReceipt(o);
+                    setBatches(
+                      Object.fromEntries(
+                        o.lines.map((l: any) => {
+                          const rem = Math.max(0, l.qty - (l.receivedQty ?? 0));
+                          return [
+                            l.productId,
+                            {
+                              code: `${o.number}-${l.productId.slice(0, 6)}`,
+                              expiry: "",
+                              qty: String(rem),
+                            },
+                          ];
+                        }),
+                      ),
+                    );
+                    setPaid("0");
+                    setError("");
+                  }}
+                >
+                  Receive
+                </button>
+                <button
+                  disabled={busy}
+                  onClick={() =>
+                    act("/orders/" + o.id + "/cancel", {}).catch(() => {})
+                  }
+                >
+                  Cancel
+                </button>
+              </div>
+            ) : (
+              "—"
+            ),
+          ];
+        })}
       />
       {receipt && (
         <div className="modal-backdrop">
@@ -749,7 +828,10 @@ function OrderScreen({
             <div className="panel-title">
               <div>
                 <h2>Receive {receipt.number}</h2>
-                <p>Confirm the whole delivery, its batches and payment.</p>
+                <p>
+                  Enter received units per line (set 0 to defer a line for
+                  partial delivery).
+                </p>
               </div>
               <button
                 aria-label="Close receiving"
@@ -762,12 +844,34 @@ function OrderScreen({
               onSubmit={async (e) => {
                 e.preventDefault();
                 try {
+                  const chosen = receipt.lines
+                    .map((l: any) => {
+                      const entry = batches[l.productId] ?? {};
+                      const q = Number(entry.qty ?? 0);
+                      return {
+                        productId: l.productId,
+                        code: entry.code,
+                        expiry: entry.expiry,
+                        qty: q,
+                        rem: Math.max(0, l.qty - (l.receivedQty ?? 0)),
+                      };
+                    })
+                    .filter((x: any) => x.qty > 0);
+                  if (!chosen.length)
+                    throw Error("Enter a quantity of at least 1 for one line.");
+                  const isPartial =
+                    receipt.status === "partial" ||
+                    chosen.length < receipt.lines.length ||
+                    chosen.some((x: any) => x.qty < x.rem);
                   await act("/orders/" + receipt.id + "/receive", {
                     paid: cents(paid),
                     account,
-                    lines: receipt.lines.map((l: any) => ({
-                      productId: l.productId,
-                      ...batches[l.productId],
+                    partial: isPartial,
+                    lines: chosen.map(({ productId, code, expiry, qty }: any) => ({
+                      productId,
+                      code,
+                      expiry,
+                      qty,
                     })),
                   });
                   setReceipt(null);
@@ -776,50 +880,83 @@ function OrderScreen({
                 }
               }}
             >
-              {receipt.lines.map((l: any) => (
-                <div className="receive-line" key={l.productId}>
-                  <strong>
-                    {data.products.find((p) => p.id === l.productId)?.name} ·{" "}
-                    {l.qty} units
-                  </strong>
-                  <div className="form-grid">
-                    <label>
-                      Batch code
-                      <input
-                        required
-                        value={batches[l.productId]?.code ?? ""}
-                        onChange={(e) =>
-                          setBatches({
-                            ...batches,
-                            [l.productId]: {
-                              ...batches[l.productId],
-                              code: e.target.value,
-                            },
-                          })
-                        }
-                      />
-                    </label>
-                    <label>
-                      Expiry
-                      <input
-                        required
-                        type="date"
-                        min={today()}
-                        value={batches[l.productId]?.expiry ?? ""}
-                        onChange={(e) =>
-                          setBatches({
-                            ...batches,
-                            [l.productId]: {
-                              ...batches[l.productId],
-                              expiry: e.target.value,
-                            },
-                          })
-                        }
-                      />
-                    </label>
+              {receipt.lines.map((l: any) => {
+                const rem = Math.max(0, l.qty - (l.receivedQty ?? 0));
+                if (rem <= 0)
+                  return (
+                    <div className="receive-line" key={l.productId}>
+                      <strong>
+                        {data.products.find((p) => p.id === l.productId)?.name}{" "}
+                        · fully received ({l.qty}/{l.qty})
+                      </strong>
+                    </div>
+                  );
+                const curQty = Number(batches[l.productId]?.qty ?? rem);
+                return (
+                  <div className="receive-line" key={l.productId}>
+                    <strong>
+                      {data.products.find((p) => p.id === l.productId)?.name} ·{" "}
+                      {rem} remaining of {l.qty}
+                    </strong>
+                    <div className="form-grid">
+                      <label>
+                        Qty receiving now
+                        <input
+                          required
+                          type="number"
+                          min="0"
+                          max={rem}
+                          step="1"
+                          value={batches[l.productId]?.qty ?? String(rem)}
+                          onChange={(e) =>
+                            setBatches({
+                              ...batches,
+                              [l.productId]: {
+                                ...batches[l.productId],
+                                qty: e.target.value,
+                              },
+                            })
+                          }
+                        />
+                      </label>
+                      <label>
+                        Batch code
+                        <input
+                          required={curQty > 0}
+                          value={batches[l.productId]?.code ?? ""}
+                          onChange={(e) =>
+                            setBatches({
+                              ...batches,
+                              [l.productId]: {
+                                ...batches[l.productId],
+                                code: e.target.value,
+                              },
+                            })
+                          }
+                        />
+                      </label>
+                      <label>
+                        Expiry
+                        <input
+                          required={curQty > 0}
+                          type="date"
+                          min={today()}
+                          value={batches[l.productId]?.expiry ?? ""}
+                          onChange={(e) =>
+                            setBatches({
+                              ...batches,
+                              [l.productId]: {
+                                ...batches[l.productId],
+                                expiry: e.target.value,
+                              },
+                            })
+                          }
+                        />
+                      </label>
+                    </div>
                   </div>
-                </div>
-              ))}
+                );
+              })}
               <div className="form-grid">
                 <label>
                   Paid now (₹)
@@ -945,8 +1082,22 @@ function Simulator({ data }: { data: State }) {
     </>
   );
 }
-function Advisor({ status }: { status: any }) {
-  const [provider, setProvider] = useState("local"),
+function Advisor({
+  status,
+  autopilot,
+  onNavigate,
+  onStatusChange,
+  onAutopilotChange,
+}: {
+  status: any;
+  autopilot: any;
+  onNavigate?: (page: string) => void;
+  onStatusChange: (next: any) => void;
+  onAutopilotChange: (next: any) => void;
+}) {
+  const [provider, setProvider] = useState(
+      status?.defaultProvider ?? "local",
+    ),
     [consent, setConsent] = useState(false),
     [question, setQuestion] = useState(
       "What can I afford to purchase after my commitments?",
@@ -954,6 +1105,8 @@ function Advisor({ status }: { status: any }) {
     [answer, setAnswer] = useState<any>(null),
     [error, setError] = useState(""),
     [busy, setBusy] = useState(false);
+  const isCloud = provider === "openai" || provider === "gemini";
+  const providerLabel = provider === "gemini" ? "Google Gemini" : "OpenAI";
   return (
     <>
       <section className="ai-hero">
@@ -961,8 +1114,8 @@ function Advisor({ status }: { status: any }) {
           <span className="eyebrow">CONNECTED BUSINESS ADVISOR</span>
           <h2>Ask. Inspect the evidence. Decide.</h2>
           <p>
-            Local calculations are always available. Connect your OpenAI account
-            for broader explanations.
+            Local calculations always run free. Attach your OpenAI or Google
+            Gemini API key below for executive briefings and broader insights.
           </p>
         </div>
         <BrainCircuit size={46} color="#b1d8c4" />
@@ -973,22 +1126,24 @@ function Advisor({ status }: { status: any }) {
           <strong>Ready</strong>
         </div>
         <div>
-          <small>OpenAI connection</small>
-          <strong>{status.configured ? "Configured" : "Not configured"}</strong>
+          <small>Google Gemini</small>
+          <strong>
+            {status?.gemini?.configured ? "Connected" : "Not configured"}
+          </strong>
         </div>
         <div>
-          <small>Record access</small>
-          <strong>Read only</strong>
+          <small>OpenAI</small>
+          <strong>
+            {status?.openai?.configured ? "Connected" : "Not configured"}
+          </strong>
+        </div>
+        <div>
+          <small>Background AI</small>
+          <strong>
+            {autopilot?.settings?.enabled ? "Active" : "Paused"}
+          </strong>
         </div>
       </div>
-      {!status.configured && (
-        <div className="info">
-          To connect OpenAI, copy <code>.env.example</code> to <code>.env</code>
-          in the project folder, add OPENAI_API_KEY and OPENAI_MODEL, then
-          restart. The server reads .env securely and Git ignores it. Never put
-          a key in frontend code or a chat message.
-        </div>
-      )}
       <section className="panel advisor">
         <div
           className="advisor-prompts"
@@ -1043,8 +1198,23 @@ function Advisor({ status }: { status: any }) {
                 <option value="local">
                   Local · calculated business answers
                 </option>
-                <option value="openai" disabled={!status.configured}>
-                  OpenAI · {status.model ?? "configure server first"}
+                <option
+                  value="gemini"
+                  disabled={!status?.gemini?.configured}
+                >
+                  Google Gemini ·{" "}
+                  {status?.gemini?.configured
+                    ? status.gemini.model
+                    : "add key below"}
+                </option>
+                <option
+                  value="openai"
+                  disabled={!status?.openai?.configured}
+                >
+                  OpenAI ·{" "}
+                  {status?.openai?.configured
+                    ? status.openai.model
+                    : "add key below"}
                 </option>
               </select>
             </label>
@@ -1060,7 +1230,7 @@ function Advisor({ status }: { status: any }) {
               onChange={(e) => setQuestion(e.target.value)}
             />
           </label>
-          {provider === "openai" && (
+          {isCloud && (
             <label className="switch-label">
               <input
                 type="checkbox"
@@ -1068,7 +1238,8 @@ function Advisor({ status }: { status: any }) {
                 onChange={(e) => setConsent(e.target.checked)}
               />
               <span>
-                Send this question and aggregate business figures to OpenAI.
+                Send this question and aggregate business figures to{" "}
+                {providerLabel}.
                 <small>
                   Names, contact details, free-text ledger notes and credentials
                   are excluded from the supplied record context. Your question
@@ -1080,7 +1251,7 @@ function Advisor({ status }: { status: any }) {
           <div className="actions">
             <button
               className="primary"
-              disabled={busy || (provider === "openai" && !consent)}
+              disabled={busy || (isCloud && !consent)}
             >
               {busy ? "Analyzing…" : "Analyze records"}{" "}
               <ArrowUpRight size={17} />
@@ -1111,6 +1282,13 @@ function Advisor({ status }: { status: any }) {
           </>
         )}
       </section>
+      <AIKeySettings status={status} onChange={onStatusChange} />
+      <AutopilotControlPanel
+        autopilot={autopilot}
+        aiStatus={status}
+        onChange={onAutopilotChange}
+        onNavigate={onNavigate}
+      />
     </>
   );
 }

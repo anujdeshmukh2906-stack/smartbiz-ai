@@ -1,0 +1,7 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 720 240" role="img" aria-labelledby="t d">
+  <title id="t">SMARTBIZ AI Shield Logo</title><desc id="d">Emerald shield with a rising business chart.</desc>
+  <defs><linearGradient id="g" x1="0" y1="0" x2="1" y2="1"><stop stop-color="#0c5d52"/><stop offset="1" stop-color="#1eaa87"/></linearGradient></defs>
+  <rect width="720" height="240" rx="32" fill="#f6fbf9"/><path d="M70 35 170 67v62c0 47-37 75-100 91-63-16-100-44-100-91V67z" transform="translate(44 0)" fill="url(#g)"/>
+  <path d="m68 145 34-33 24 17 46-52" transform="translate(44 0)" fill="none" stroke="#fff" stroke-width="13" stroke-linecap="round" stroke-linejoin="round"/><circle cx="112" cy="145" r="8" fill="#dff8ee"/><circle cx="146" cy="112" r="8" fill="#dff8ee"/><circle cx="170" cy="129" r="8" fill="#dff8ee"/><circle cx="216" cy="77" r="8" fill="#dff8ee"/>
+  <text x="295" y="112" fill="#173b35" font-family="Arial, Helvetica, sans-serif" font-size="58" font-weight="800" letter-spacing="2">SMARTBIZ</text><text x="299" y="159" fill="#168568" font-family="Arial, Helvetica, sans-serif" font-size="28" font-weight="700" letter-spacing="7">AI • SHOP INTELLIGENCE</text>
+</svg>

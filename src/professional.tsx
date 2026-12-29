@@ -1,5 +1,6 @@
 import React, { useEffect, useState } from "react";
 import { createPortal } from "react-dom";
+import { ThemeToggle, type ThemePref } from "./theme";
 import {
   X,
   Search,
@@ -114,9 +115,11 @@ export function Invoice({
         <div className="print-document">
           <div className="invoice-top">
             <div>
-              <div className="invoice-logo">
-                {(b?.name ?? "Green Basket").slice(0, 1)}
-              </div>
+              <img
+                src="/brand/smartbiz-spark-icon.svg"
+                alt="SMARTBIZ AI"
+                className="invoice-brand-mark"
+              />
               <h2>{b?.name ?? "Green Basket"}</h2>
               <p>{b?.address}</p>
               <p>
@@ -264,8 +267,24 @@ export function InvoiceCenter({ data, run, busy }: Props) {
     [from, setFrom] = useState(""),
     [to, setTo] = useState(""),
     [refund, setRefund] = useState<Event | null>(null),
+    [refundQty, setRefundQty] = useState<Record<string, number>>({}),
+    [refundAccount, setRefundAccount] = useState<"cash" | "bank">("cash"),
     [reason, setReason] = useState(""),
     [error, setError] = useState("");
+  const remainingReturnByProduct = (sale: Event) => {
+    const sold = new Map<string, number>();
+    sale.lines.forEach((l) =>
+      sold.set(l.productId, (sold.get(l.productId) ?? 0) + l.qty),
+    );
+    data.events
+      .filter((x) => x.type === "sale-return" && x.originalId === sale.id)
+      .forEach((ret) =>
+        ret.lines.forEach((l) =>
+          sold.set(l.productId, Math.max(0, (sold.get(l.productId) ?? 0) - l.qty)),
+        ),
+      );
+    return sold;
+  };
   const sales = [...data.events]
     .reverse()
     .filter((e) => ["sale", "sale-return"].includes(e.type));
@@ -387,11 +406,19 @@ export function InvoiceCenter({ data, run, busy }: Props) {
                       <button onClick={() => setSelected(e)}>View</button>
                       {e.type === "sale" &&
                         e.lines.every((l) => l.batchId) &&
-                        e.paid === e.total &&
-                        !data.events.some((x) => x.originalId === e.id) && (
+                        [...remainingReturnByProduct(e).values()].some(
+                          (q) => q > 0,
+                        ) && (
                           <button
                             onClick={() => {
+                              const rem = remainingReturnByProduct(e);
                               setRefund(e);
+                              setRefundQty(
+                                Object.fromEntries(
+                                  [...rem.entries()].filter(([, q]) => q > 0),
+                                ),
+                              );
+                              setRefundAccount("cash");
                               setReason("");
                               setError("");
                             }}
@@ -430,16 +457,56 @@ export function InvoiceCenter({ data, run, busy }: Props) {
       {refund && (
         <div className="modal-backdrop">
           <section className="panel dialog">
-            <h2>Review full invoice return</h2>
+            <h2>Return / credit note</h2>
             <p>
-              {refund.invoiceNo} · {money(refund.total)}
+              {refund.invoiceNo} · {money(refund.total)}{" "}
+              {refund.paid < refund.total
+                ? `(Credit due ${money(refund.total - refund.paid)})`
+                : "(Paid)"}
             </p>
             <div className="info">
-              Refunds the original paid amount to cash and restores the original
-              batches. Expired batches remain blocked for sale. Partial and
-              credit-sale returns are not supported yet.
+              Supports partial or full returns and credit sales. Unpaid customer
+              dues are reduced first; only the remaining amount is refunded from
+              your selected account.
             </div>
-            <label>
+            {[...remainingReturnByProduct(refund).entries()]
+              .filter(([, max]) => max > 0)
+              .map(([productId, max]) => (
+                <label key={productId} style={{ marginTop: 10 }}>
+                  {data.products.find((p) => p.id === productId)?.name ??
+                    productId}{" "}
+                  (max {max})
+                  <input
+                    type="number"
+                    min={0}
+                    max={max}
+                    step={1}
+                    value={refundQty[productId] ?? 0}
+                    onChange={(ev) =>
+                      setRefundQty({
+                        ...refundQty,
+                        [productId]: Math.max(
+                          0,
+                          Math.min(max, Number(ev.target.value) || 0),
+                        ),
+                      })
+                    }
+                  />
+                </label>
+              ))}
+            <label style={{ marginTop: 10 }}>
+              Refund account (if cash refund due)
+              <select
+                value={refundAccount}
+                onChange={(ev) =>
+                  setRefundAccount(ev.target.value as "cash" | "bank")
+                }
+              >
+                <option value="cash">Cash</option>
+                <option value="bank">Bank / UPI / Card</option>
+              </select>
+            </label>
+            <label style={{ marginTop: 10 }}>
               Reason
               <input
                 value={reason}
@@ -452,13 +519,21 @@ export function InvoiceCenter({ data, run, busy }: Props) {
               <button onClick={() => setRefund(null)}>Cancel</button>
               <button
                 className="danger"
-                disabled={busy || !reason.trim()}
+                disabled={
+                  busy ||
+                  !reason.trim() ||
+                  !Object.values(refundQty).some((q) => q > 0)
+                }
                 onClick={async () => {
                   try {
-                    await run("actions/sale-return", {
+                    const lines = Object.entries(refundQty)
+                      .filter(([, q]) => q > 0)
+                      .map(([productId, qty]) => ({ productId, qty }));
+                    await run("actions/sale-return-itemized", {
                       saleId: refund.id,
-                      account: "cash",
+                      account: refundAccount,
                       note: reason,
+                      lines,
                       key: crypto.randomUUID(),
                     });
                     setRefund(null);
@@ -467,7 +542,7 @@ export function InvoiceCenter({ data, run, busy }: Props) {
                   }
                 }}
               >
-                Confirm full refund
+                Confirm return
               </button>
             </div>
           </section>
@@ -595,11 +670,34 @@ export function QuickFind({
     </>
   );
 }
-export function BusinessSettingsPanel({ data, run, busy }: Props) {
+export function BusinessSettingsPanel({
+  data,
+  run,
+  busy,
+  themePref,
+  onThemeChange,
+}: Props & {
+  themePref?: ThemePref;
+  onThemeChange?: (next: ThemePref) => void;
+}) {
   const [settings, setSettings] = useState<BusinessSettings>(data.settings!),
     [saved, setSaved] = useState(false);
   return (
     <div className="settings-layout">
+      {themePref && onThemeChange && (
+        <section className="panel" style={{ gridColumn: "1 / -1" }}>
+          <div className="panel-title">
+            <div>
+              <h2>Appearance &amp; theme</h2>
+              <p>
+                Switch between light, dark, or match your device. Printable
+                invoices always stay crisp white paper.
+              </p>
+            </div>
+            <ThemeToggle pref={themePref} onChange={onThemeChange} />
+          </div>
+        </section>
+      )}
       <section className="panel">
         <div className="panel-title">
           <div>
@@ -641,6 +739,30 @@ export function BusinessSettingsPanel({ data, run, busy }: Props) {
                 />
               </label>
             ))}
+            <label>
+              Business timezone
+              <select
+                value={settings.timezone ?? "Asia/Kolkata"}
+                onChange={(e) => {
+                  setSettings({ ...settings, timezone: e.target.value });
+                  setSaved(false);
+                }}
+              >
+                {[
+                  "Asia/Kolkata",
+                  "Asia/Dubai",
+                  "Asia/Singapore",
+                  "Europe/London",
+                  "America/New_York",
+                  "America/Los_Angeles",
+                  "UTC",
+                ].map((tz) => (
+                  <option key={tz} value={tz}>
+                    {tz}
+                  </option>
+                ))}
+              </select>
+            </label>
           </div>
           <label className="switch-label">
             <input
