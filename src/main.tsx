@@ -167,7 +167,7 @@ function App() {
     return (
       <main className="loading">
         <img
-          src="/brand/smartbiz-spark-icon.svg"
+          src="/brand/smartbiz-orbit-icon.svg"
           alt="SMARTBIZ AI"
           className="loading-brand-mark"
         />
@@ -201,7 +201,7 @@ function App() {
         <a className="brand" onClick={() => navigate("Overview")}>
           <span className="brand-icon">
             <img
-              src="/brand/smartbiz-spark-icon.svg"
+              src="/brand/smartbiz-orbit-icon.svg"
               alt="SMARTBIZ AI"
               className="brand-mark"
             />
@@ -1815,7 +1815,7 @@ function Login({
         </div>
         <span className="brand-icon">
           <img
-            src="/brand/smartbiz-spark-icon.svg"
+            src="/brand/smartbiz-orbit-icon.svg"
             alt="SMARTBIZ AI"
             className="brand-mark"
           />

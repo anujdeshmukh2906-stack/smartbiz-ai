@@ -16,6 +16,8 @@ SMARTBIZ includes a customer loyalty program linked directly to registered custo
 
 ## Branding, theme, background AI & completed operations
 
+The live workspace uses the SMARTBIZ AI orbit mark, representing a shop whose sales, stock, cash and intelligence move together. The brand asset is available at `public/brand/smartbiz-orbit-icon.svg` and is used in the shell, login screen, loading state and invoice header.
+
 - **Brand identity (Direction C — Spark):** Custom `smartbiz-spark-icon.svg` mark integrated across the favicon, sidebar, login screen, loading screen, and printable invoice headers.
 - **Light / Dark / System theme:** Toggle in the header, login screen, and **Business settings → Appearance & theme**. Persisted in `localStorage` with zero-flash startup and always-light printable invoices.
 - **Dual AI providers & secure server-side keys:** Supports **Local**, **Google Gemini** (`GEMINI_API_KEY` / `GEMINI_MODEL`), and **OpenAI** (`OPENAI_API_KEY` / `OPENAI_MODEL`) via **Connected AI advisor → Attach your AI API key**. Keys are saved atomically to the server `.env` (gitignored), masked in responses, never sent to the browser, and testable with one click.

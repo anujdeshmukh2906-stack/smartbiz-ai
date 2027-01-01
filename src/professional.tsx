@@ -116,7 +116,7 @@ export function Invoice({
           <div className="invoice-top">
             <div>
               <img
-                src="/brand/smartbiz-spark-icon.svg"
+                src="/brand/smartbiz-orbit-icon.svg"
                 alt="SMARTBIZ AI"
                 className="invoice-brand-mark"
               />
