@@ -51,6 +51,10 @@ npm start
 
 Open **http://127.0.0.1:3001**. For local development, the fallback owner password is `smartbiz-owner`. Set `AUTH_PASSWORD` before shared or public use.
 
+## Publish as a web app
+
+The repository includes `render.yaml` for a hosted Node deployment with PostgreSQL. In Render, choose **New → Blueprint**, connect this repository, and apply the blueprint. Set `AUTH_PASSWORD` to a private value in the Render dashboard. Add an AI key only in the dashboard's environment variables. Never commit `.env` or an API key. The hosted service uses PostgreSQL for persistent records and serves the compiled React workspace from the same URL.
+
 For frontend development, use `npm run dev` and open the Vite URL, normally http://127.0.0.1:5173. The API runs on port 3001. `npm test` runs the automated domain, transaction, API and authentication checks. `npm run build` also checks TypeScript.
 
 The built frontend is served by Express. `npm start` executes the TypeScript backend using tsx; it needs the installed development dependencies. Do not use `npm ci --omit=dev` for this MVP.
