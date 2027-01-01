@@ -1804,7 +1804,9 @@ function Login({
   themePref: "light" | "dark" | "system";
   onThemeChange: (next: "light" | "dark" | "system") => void;
 }) {
-  const [password, setPassword] = useState(""),
+  const [mode, setMode] = useState<"signin" | "signup">("signin"),
+    [email, setEmail] = useState(""),
+    [password, setPassword] = useState(""),
     [error, setError] = useState(""),
     [busy, setBusy] = useState(false);
   return (
@@ -1821,7 +1823,7 @@ function Login({
           />
         </span>
         <div className="eyebrow">SMARTBIZ AI · OWNER WORKSPACE</div>
-        <h1>Welcome to your smarter shop.</h1>
+        <h1>{mode === "signin" ? "Welcome to your smarter shop." : "Create your shop account."}</h1>
         <p>
           One connected system for stock, sales and better purchase decisions.
         </p>
@@ -1831,8 +1833,9 @@ function Login({
             setBusy(true);
             setError("");
             try {
-              await api("login", { password });
-              await onSuccess();
+              await api(mode === "signup" ? "signup" : "login", { email, password });
+              if (mode === "signup") setMode("signin");
+              else await onSuccess();
             } catch (e: any) {
               setError(e.message);
             } finally {
@@ -1841,10 +1844,15 @@ function Login({
           }}
         >
           <label>
-            Owner password
+            Email address
+            <input autoComplete="email" required type="email" value={email} onChange={(e) => setEmail(e.target.value)} placeholder="owner@example.com" />
+          </label>
+          <label>
+            Password
             <input
-              autoComplete="current-password"
+              autoComplete={mode === "signin" ? "current-password" : "new-password"}
               required
+              minLength={mode === "signup" ? 8 : undefined}
               type="password"
               value={password}
               onChange={(e) => setPassword(e.target.value)}
@@ -1856,11 +1864,14 @@ function Login({
             </p>
           )}
           <button disabled={busy} className="primary full">
-            {busy ? "Signing in…" : "Open workspace"}
+            {busy ? "Please wait…" : mode === "signin" ? "Sign in to workspace" : "Create account"}
+          </button>
+          <button type="button" className="text-button" onClick={() => { setMode(mode === "signin" ? "signup" : "signin"); setError(""); }}>
+            {mode === "signin" ? "Create a new account" : "Already have an account? Sign in"}
           </button>
         </form>
         <small>
-          Owner workspace access
+          Email-based owner access
           <br />
           Set AUTH_PASSWORD before using this workspace outside your local
           machine.

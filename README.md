@@ -49,7 +49,7 @@ npm run build
 npm start
 ```
 
-Open **http://127.0.0.1:3001**. For local development, the fallback owner password is `smartbiz-owner`. Set `AUTH_PASSWORD` before shared or public use.
+Open **http://127.0.0.1:3001**. On a fresh local workspace, the fallback account is `owner@smartbiz.local` with password `smartbiz-owner`. The entrance also supports first-time account creation with an email address and an eight-character minimum password. Set `AUTH_EMAIL` and `AUTH_PASSWORD` before shared or public use.
 
 ## Publish as a web app
 

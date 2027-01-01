@@ -8,6 +8,9 @@ import {
   scryptSync,
   timingSafeEqual,
 } from "node:crypto";
+import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
+import { dirname } from "node:path";
+import { fileURLToPath } from "node:url";
 import {
   metrics,
   mutate,
@@ -117,12 +120,14 @@ export function createApp(
   });
   const sessions = new Map<string, number>(),
     attempts = new Map<string, { count: number; until: number }>();
-  const salt = randomBytes(16);
-  const hash = scryptSync(
-    process.env.AUTH_PASSWORD ?? "smartbiz-owner",
-    salt,
-    32,
-  );
+  const accountPath = options.envPath ?? fileURLToPath(new URL("../data/account.json", import.meta.url));
+  const loadAccount = () => {
+    try { return JSON.parse(readFileSync(accountPath, "utf8")) as { email: string; salt: string; hash: string }; }
+    catch { const salt = randomBytes(16); const password = process.env.AUTH_PASSWORD ?? "smartbiz-owner"; return { email: (process.env.AUTH_EMAIL ?? "owner@smartbiz.local").toLowerCase(), salt: salt.toString("hex"), hash: scryptSync(password, salt, 32).toString("hex") }; }
+  };
+  let account = loadAccount();
+  const persistAccount = () => { mkdirSync(dirname(accountPath), { recursive: true }); writeFileSync(accountPath, JSON.stringify(account)); };
+  if (!existsSync(accountPath)) persistAccount();
   app.post("/api/login", (req, res) => {
     const ip = req.ip ?? "local",
       attempt = attempts.get(ip);
@@ -130,8 +135,10 @@ export function createApp(
       return res
         .status(429)
         .json({ error: "Too many attempts; try again in one minute" });
-    const value = z.object({ password: z.string().max(200) }).parse(req.body);
-    if (!timingSafeEqual(hash, scryptSync(value.password, salt, 32))) {
+    const value = z.object({ email: z.string().email().optional(), password: z.string().max(200) }).parse(req.body);
+    const emailOk = !value.email || value.email.toLowerCase() === account.email;
+    const hash = Buffer.from(account.hash, "hex");
+    if (!emailOk || hash.length !== 32 || !timingSafeEqual(hash, scryptSync(value.password, Buffer.from(account.salt, "hex"), 32))) {
       attempts.set(ip, {
         count: attempt && attempt.until > Date.now() ? attempt.count + 1 : 1,
         until: Date.now() + 60000,
@@ -147,6 +154,13 @@ export function createApp(
       "Set-Cookie",
       `smartbiz_session=${token}; HttpOnly; SameSite=Strict; Path=/; Max-Age=28800`,
     );
+    res.json({ ok: true });
+  });
+  app.post("/api/signup", (req, res) => {
+    const value = z.object({ email: z.string().email().max(200), password: z.string().min(8).max(200) }).parse(req.body);
+    account = { email: value.email.toLowerCase(), salt: randomBytes(16).toString("hex"), hash: "" };
+    account.hash = scryptSync(value.password, Buffer.from(account.salt, "hex"), 32).toString("hex");
+    persistAccount();
     res.json({ ok: true });
   });
   app.post("/api/logout", (req, res) => {
